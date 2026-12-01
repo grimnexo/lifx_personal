@@ -59,11 +59,15 @@ export function colorRgb(c: { h: number; s: number; k: number }): RGB {
 
 export const lightHex = (c: { h: number; s: number; k: number }) => toHex(colorRgb(c));
 
-export function lightStatus(l: Light): string {
+export function lightActivity(l: Light): string {
+  return [l.scene ? 'Scene: ' + l.scene.name : '', l.pattern ? 'Pattern: ' + l.pattern.name : ''].filter(Boolean).join(' · ');
+}
+
+export function lightStatus(l: Light, includeActivity = true): string {
   if (!l.online) return 'Not responding';
-  if (!l.on) return 'Off';
   const r = colorRgb(l);
-  return (l.s > 0 ? `${toHex(r)} · rgb(${r.join(', ')})` : `${l.k} K white`) + ` · ${l.b}%`;
+  const status = l.on ? (l.s > 0 ? `${toHex(r)} · rgb(${r.join(', ')})` : `${l.k} K white`) + ` · ${l.b}%` : 'Off';
+  return includeActivity && lightActivity(l) ? status + ' · ' + lightActivity(l) : status;
 }
 
 export function groupColor(members: string[], lights: Light[]): string | null {

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { hexToHsb } from '../color';
 import { useApp } from '../context';
 import type { Scene } from '../types';
-import { PatternsDialog } from './PatternsDialog';
 import { SceneEditorDialog } from './SceneEditorDialog';
 import { btnPrimary, btnSmall, input, seg } from './ui';
 
@@ -11,11 +10,10 @@ const row = 'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2
 const sceneLightCount = (s: Scene) => new Set([...Object.keys(s.lights), ...s.patterns.flatMap((p) => p.lights)]).size;
 
 export function ScenesMenu() {
-  const { scenes, lights, groups, settings, recallScene, captureScene, applyToLights } = useApp();
+  const { scenes, lights, groups, settings, recallScene, captureScene, applyToLights, openPatterns } = useApp();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [editor, setEditor] = useState<{ scene: Scene | null } | null>(null);
-  const [patternsOpen, setPatternsOpen] = useState(false);
   const [scope, setScope] = useState<string[]>(['all']);
   const [includeOff, setIncludeOff] = useState(false);
   const onlineCount = lights.filter((l) => l.online).length;
@@ -191,7 +189,7 @@ export function ScenesMenu() {
                 type="button"
                 className={row}
                 onClick={() => {
-                  setPatternsOpen(true);
+                  openPatterns();
                 }}
               >
                 Patterns{'\u2026'}
@@ -204,7 +202,6 @@ export function ScenesMenu() {
         scene={editor?.scene ?? null}
         onClose={() => setEditor(null)}
       />
-      <PatternsDialog open={patternsOpen} onClose={() => setPatternsOpen(false)} />
     </div>
   );
 }

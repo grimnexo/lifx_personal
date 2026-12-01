@@ -258,10 +258,7 @@ def rx_loop():
                 d['seen'] = time.time()
                 if mtype == 107:
                     h, s, b, k, _, power = struct.unpack_from('<HHHHhH', m, 36)
-                    d.update(on=power > 0)
-                    if time.time() >= d.get('fx_until', 0):  # during an effect the bulb reports transient colors
-                        d.update(h=h, s=s, b=b, k=k)
-                        d.pop('fx', None)
+                    receive_light_state(d, h, s, b, k, power > 0, time.time())
                     d['label'] = m[48:80].split(b'\0')[0].decode('utf8', 'replace') or mac
 
 
@@ -296,12 +293,92 @@ def u16(v, mx):
     return max(0, min(65535, round(v / mx * 65535)))
 
 
+def clear_scene(d):
+    for key in ('scene_id', 'scene_name', 'scene_kind', 'scene_target', 'scene_settle_until', 'scene_before'):
+        d.pop(key, None)
+
+
+def pattern_color(d, now=None):
+    now = time.time() if now is None else now
+    if d.get('fx') == 'pattern' and now < d.get('fx_until', 0):
+        return d.get('pat', {}).get('target')
+    return None
+
+
+def scene_baseline(d, scene_id):
+    """Reapplying a scene must not replace its original restore point."""
+    if d.get('scene_id') == scene_id and d.get('scene_before') is not None:
+        return d['scene_before']
+    color = pattern_color(d) or (d['h'], d['s'], d['b'], d['k'])
+    return (*color, d['on'])
+
+
+def restore_scene(d, duration=None):
+    """Restore this light only, without restarting an earlier effect or scene."""
+    before = d.get('scene_before')
+    if before is None:
+        return False
+    if duration is None:
+        duration = round(db['settings']['transition'] * 1000)
+    h, s, b, k, on = before
+    turning_on = on and not d['on']
+    # If the light was off, send power-off first; if on, set color before power-on.
+    if not on:
+        tx(packet(117, d['mac'], struct.pack('<HI', 0, duration)), d['ip'])
+    tx(packet(102, d['mac'], struct.pack('<BHHHHI', 0, h, s, b, k, 0 if turning_on else duration)), d['ip'])
+    if on:
+        tx(packet(117, d['mac'], struct.pack('<HI', 65535, duration)), d['ip'])
+    d.update(h=h, s=s, b=b, k=k, on=on, fx_until=0)
+    for key in ('fx', 'fl', 'pat', 'base'):
+        d.pop(key, None)
+    clear_scene(d)
+    # Old poll replies and in-progress fades must not immediately overwrite the restored state.
+    d['state_settle_until'] = time.time() + duration / 1000 + 1
+    return True
+
+
+def receive_light_state(d, h, s, b, k, on, now):
+    """Keep scene targets during their fade; thereafter accept actual bulb state."""
+    if now < d.get('state_settle_until', 0):
+        return
+    d.pop('state_settle_until', None)
+    if d.get('scene_kind') == 'static':
+        if now < d.get('scene_settle_until', 0):
+            return
+        th, ts, tb, tk, ton = d['scene_target']
+        # Hue is circular and irrelevant for white. Allow small device rounding.
+        hue_diff = min(abs(h - th), 65536 - abs(h - th))
+        if (on != ton or (on and (abs(s - ts) > 655 or abs(b - tb) > 655
+                                  or (ts > 655 and hue_diff > 655)
+                                  or (ts <= 655 and abs(k - tk) > 100)))):
+            clear_scene(d)
+    elif d.get('fx') == 'pattern':
+        if now < d.get('scene_settle_until', 0):
+            return
+        if not on:
+            # An external power-off ends the running pattern; do not turn it back on.
+            d['fx_until'] = 0
+            d.pop('fx', None)
+            d.pop('pat', None)
+            clear_scene(d)
+    d.update(on=on)
+    if now >= d.get('fx_until', 0) and d.get('fx') != 'pattern':
+        d.update(h=h, s=s, b=b, k=k)
+        d.pop('fx', None)
+
+
 def set_light(d, c, dur=None):
     """Apply color and/or power changes. dur is the fade in ms (default: the Settings fade time)."""
+    # A manual adjustment starts from the displayed pattern color, not its saved base.
+    target = pattern_color(d)
+    if target:
+        d.update(zip(('h', 's', 'b', 'k'), target))
+    clear_scene(d)
+    d.pop('state_settle_until', None)
     d['fx_until'] = 0  # manual control cancels our idea of a running effect
     d.pop('fx', None)
     d.pop('fl', None)
-    d.pop('pattern', None)
+    d.pop('pat', None)
     if dur is None:
         dur = round(db['settings']['transition'] * 1000)
     turning_on = c.get('power') is True and not d.get('on')
@@ -383,6 +460,8 @@ def run_effect(macs, kind, color=None, times=None, seconds=None):
                 h, s, b, k = bh, bs, int(bb * dip), bk
             payload = struct.pack('<BBHHHHIfhB', 0, 1, h, s, b, max(1500, min(9000, k)), period, cycles, 0, wave)
             tx(packet(103, m, payload), d['ip'])
+            clear_scene(d)
+            d.pop('pat', None)
             d['fx'] = kind
             d['fx_until'] = time.time() + cycles * period / 1000 + 1
 
@@ -402,6 +481,8 @@ def start_flicker(macs, color, seconds):
                 peak = (u16(color['h'] % 360, 360), u16(color['s'], 100), u16(color['b'], 100), int(color.get('k', 3500)))
             else:
                 peak = d['base']
+            clear_scene(d)
+            d.pop('pat', None)
             d['fx'] = 'flicker'
             d['fl'] = {'end': now + secs, 'next': now, 'peak': peak, 'lvl': 1.0}
             d['fx_until'] = now + secs + 2  # keep polls from overwriting the saved state while we run and restore
@@ -447,38 +528,81 @@ def flicker_loop():
         time.sleep(0.05)
 
 
-def run_pattern(macs, pattern):
-    """Cycle lights that are ON through the pattern's color steps until stopped or the hour is up."""
+def run_pattern(macs, pattern, scene_id=None, scene_name=None):
+    """Start a pattern on online lights. A scene may also power its assigned lights on."""
     now = time.time()
+    started = []
+    if not pattern.get('steps'):
+        return started
     with lock:
-        for m in macs:
+        for m in dict.fromkeys(macs):
             d = devices.get(m)
-            if not d or not d.get('on') or not is_online(d):
+            if not d or not is_online(d) or (not d.get('on') and scene_id is None):
                 continue
-            if now >= d.get('fx_until', 0):
+            was_off = not d.get('on')
+            before = scene_baseline(d, scene_id) if scene_id is not None else None
+            if now >= d.get('fx_until', 0) or not d.get('base'):
                 d['base'] = (d['h'], d['s'], d['b'], d['k'])
+            clear_scene(d)
+            d.pop('state_settle_until', None)
+            if was_off:
+                # Send the first step before power-on to avoid flashing the old color.
+                d['on'] = True
             d['fx'] = 'pattern'
-            d['pat'] = {'steps': pattern['steps'], 'i': -1, 'next': now}
+            d['pat'] = {'steps': pattern['steps'], 'i': -1, 'next': now,
+                        'id': pattern.get('id'), 'name': pattern.get('name', 'Pattern'),
+                        'restore_off': was_off}
             d['fx_until'] = now + CONTINUOUS_SECONDS
             d.pop('fl', None)
+            if scene_id is not None:
+                d['scene_id'] = scene_id
+                d['scene_name'] = scene_name or 'Scene'
+                d['scene_before'] = before
+                d['scene_kind'] = 'pattern'
+                d['scene_settle_until'] = now + 1
+            pattern_step(d, now, instant=was_off)
+            if was_off:
+                fade = round(db['settings']['transition'] * 1000)
+                tx(packet(117, m, struct.pack('<HI', 65535, fade)), d['ip'])
+                d['scene_settle_until'] = now + fade / 1000 + 1
+            started.append(m)
+    return started
 
 
-def pattern_step(d, now):
+def finish_pattern(d, duration=400):
+    """Restore the saved base color (and original off state for scene-started lights)."""
+    if restore_scene(d, duration):
+        return
+    p = d.get('pat', {})
+    h, s, b, k = d['base']
+    if p.get('restore_off'):
+        tx(packet(117, d['mac'], struct.pack('<HI', 0, duration)), d['ip'])
+        d['on'] = False
+    tx(packet(102, d['mac'], struct.pack('<BHHHHI', 0, h, s, b, k, duration)), d['ip'])
+    d.update(h=h, s=s, b=b, k=k, fx_until=0)
+    d.pop('fx', None)
+    d.pop('pat', None)
+    clear_scene(d)
+    d['state_settle_until'] = time.time() + duration / 1000 + 1
+
+
+def pattern_step(d, now, instant=False):
     """Advance one light's pattern (called under the lock)."""
     p = d.get('pat')
     if d.get('fx') != 'pattern' or not p:
         return
     if now >= d['fx_until']:
-        bh, bs, bb, bk = d['base']
-        tx(packet(102, d['mac'], struct.pack('<BHHHHI', 0, bh, bs, bb, bk, 400)), d['ip'])
-        d.pop('fx', None)
+        finish_pattern(d)
         return
     if now < p['next']:
         return
     p['i'] = (p['i'] + 1) % len(p['steps'])
     c = p['steps'][p['i']]
-    h, s, b = u16(c['h'], 360), u16(c['s'], 100), u16(c['b'], 100)
-    tx(packet(102, d['mac'], struct.pack('<BHHHHI', 0, h, s, b, int(c['k']), round(c['seconds'] * 500))), d['ip'])
+    h, s, b = u16(c['h'] % 360, 360), u16(c['s'], 100), u16(c['b'], 100)
+    k = int(c['k'])
+    tx(packet(102, d['mac'], struct.pack('<BHHHHI', 0, h, s, b, k, 0 if instant else round(c['seconds'] * 500))), d['ip'])
+    # Publish the current step target, keeping the original base for restoration.
+    p['target'] = (h, s, b, k)
     p['next'] = now + c['seconds']
 
 
@@ -499,7 +623,9 @@ def stop_effect(macs):
     with lock:
         for m in macs:
             d = devices.get(m)
-            if d and d.get('base') and d.get('fx_until', 0) > time.time():
+            if d and d.get('fx') == 'pattern' and d.get('pat') and d.get('base'):
+                finish_pattern(d, duration=0)
+            elif d and d.get('base') and d.get('fx_until', 0) > time.time():
                 h, s, b, k = d['base']
                 tx(packet(102, m, struct.pack('<BHHHHI', 0, h, s, b, k, 0)), d['ip'])
                 d.update(h=h, s=s, b=b, k=k, fx_until=0)
@@ -508,11 +634,50 @@ def stop_effect(macs):
 
 
 def view(d):
-    online = time.time() - d['seen'] < offline_limit()
+    now = time.time()
+    online = now - d['seen'] < offline_limit()
+    fx = d.get('fx') if now < d.get('fx_until', 0) else None
+    h, s, b, k = pattern_color(d, now) or (d['h'], d['s'], d['b'], d['k'])
+    p = d.get('pat', {}) if online and fx == 'pattern' else {}
+    pattern = {'id': p.get('id'), 'name': p.get('name', 'Pattern')} if p else None
+    scene = None
+    if online and d.get('scene_id') and (d.get('scene_kind') == 'static' or fx == 'pattern'):
+        sc = next((sc for sc in db['scenes'] if sc['id'] == d['scene_id']), None)
+        scene = {'id': d['scene_id'], 'name': sc['name'] if sc else d.get('scene_name', 'Scene'),
+                 'kind': d['scene_kind']}
     return {'mac': d['mac'], 'label': d['label'], 'ip': d['ip'], 'online': online, 'on': d['on'],
-            'h': round(d['h'] / 65535 * 360), 's': round(d['s'] / 65535 * 100),
-            'b': round(d['b'] / 65535 * 100), 'k': d['k'],
-            'fx': d.get('fx') if time.time() < d.get('fx_until', 0) else None}
+            'h': round(h / 65535 * 360), 's': round(s / 65535 * 100),
+            'b': round(b / 65535 * 100), 'k': k, 'fx': fx, 'scene': scene, 'pattern': pattern}
+
+
+def light_views(macs):
+    with lock:
+        return [view(devices[m]) for m in dict.fromkeys(macs) if m in devices]
+
+
+def apply_scene(scene):
+    """Recall a scene and tag only the lights that actually receive commands."""
+    changed = []
+    fade = round(db['settings']['transition'] * 1000)
+    with lock:
+        for mac, c in scene['lights'].items():
+            d = devices.get(mac)
+            if not d or not is_online(d):
+                continue
+            before = scene_baseline(d, scene['id'])
+            set_light(d, {'h': c['h'], 's': c['s'], 'b': c['b'], 'k': c['k'], 'power': c['on']}, fade)
+            d['scene_id'] = scene['id']
+            d['scene_name'] = scene['name']
+            d['scene_before'] = before
+            d['scene_kind'] = 'static'
+            d['scene_target'] = (d['h'], d['s'], d['b'], d['k'], d['on'])
+            d['scene_settle_until'] = time.time() + fade / 1000 + 1
+            changed.append(mac)
+    for run in scene['patterns']:
+        p = next((p for p in db['patterns'] if p['id'] == run['pattern']), None)
+        if p:
+            changed.extend(run_pattern(run['lights'], p, scene_id=scene['id'], scene_name=scene['name']))
+    return changed
 
 
 # ---- Schedules: run by a background thread, so they work with the browser closed ----
@@ -1040,6 +1205,19 @@ class Handler(BaseHTTPRequestHandler):
                                    'patterns': db['patterns'],
                                    'sun': sun_today(), 'version': VERSION,
                                    'diag': {'local_ip': local_ip(db['settings']['broadcast']), 'replies': stats['replies']}})
+        if len(parts) == 5 and parts[1] == 'light' and parts[3:] == ['scene', 'stop'] and method == 'POST':
+            mac = parts[2]
+            with lock:
+                d = devices.get(mac)
+                if not d or not is_online(d):
+                    return self.send_json({'ok': False, 'error': 'Light is offline'}, 409)
+                # Avoid stopping a newer scene when another browser changed this light.
+                if not d.get('scene_id') or d.get('scene_id') != b.get('sceneId'):
+                    return self.send_json({'ok': False, 'error': 'Scene has changed or is no longer active'}, 409)
+                if not restore_scene(d):
+                    return self.send_json({'ok': False, 'error': 'Previous light state is unavailable'}, 409)
+                result = view(d)
+            return self.send_json({'ok': True, 'lights': [result]})
         if len(parts) == 4 and parts[1] == 'light' and parts[3] == 'label':
             label = str(b.get('label', '')).strip().encode()[:32].decode('utf8', 'ignore')
             if not label:
@@ -1110,28 +1288,29 @@ class Handler(BaseHTTPRequestHandler):
                 s['manual_runs'] = o.get('manual_runs', 0)
             save()
             return self.send_json({'ok': True})
-        if len(parts) == 4 and parts[1] == 'scene' and parts[3] == 'apply':
+        if len(parts) == 4 and parts[1] == 'scene' and parts[3] == 'apply' and method == 'POST':
             sc = next((s for s in db['scenes'] if s['id'] == parts[2]), None)
-            for mac, c in (sc['lights'].items() if sc else []):
-                apply([mac], {'h': c['h'], 's': c['s'], 'b': c['b'], 'k': c['k'], 'power': c['on']})
-            for run in (sc['patterns'] if sc else []):
-                p = next((p for p in db['patterns'] if p['id'] == run['pattern']), None)
-                if p:
-                    run_pattern(run['lights'], p)
-            return self.send_json({'ok': bool(sc)}, 200 if sc else 404)
-        if len(parts) == 4 and parts[1] == 'pattern' and parts[3] == 'apply':
+            if not sc:
+                return self.send_json({'ok': False, 'error': 'Scene not found'}, 404)
+            changed = apply_scene(sc)
+            return self.send_json({'ok': True, 'lights': light_views(changed)})
+        if len(parts) == 4 and parts[1] == 'pattern' and parts[3] == 'apply' and method == 'POST':
             p = next((p for p in db['patterns'] if p['id'] == parts[2]), None)
-            if p:
-                run_pattern(macs_of(b.get('lights')), p)
-            return self.send_json({'ok': bool(p)}, 200 if p else 404)
+            if not p:
+                return self.send_json({'ok': False, 'error': 'Pattern not found'}, 404)
+            changed = run_pattern(macs_of(b.get('lights')), p)
+            return self.send_json({'ok': True, 'lights': light_views(changed)})
         if path == '/api/stop-lights' and method == 'POST':
-            stop_effect(macs_of(b.get('lights')))
-            return self.send_json({'ok': True})
+            macs = macs_of(b.get('lights'))
+            stop_effect(macs)
+            return self.send_json({'ok': True, 'lights': light_views(macs)})
         if path == '/api/patterns' and method == 'PUT':
             db['patterns'] = clean_patterns(b.get('patterns'))
             save()
             return self.send_json({'ok': True})
         if path == '/api/scenes' and method == 'PUT':
+            # Editing or removing a saved scene does not undo an already-applied
+            # scene or discard its restore point. Its active lights can still stop it.
             db['scenes'] = clean_scenes(b.get('scenes'))
             save()
             return self.send_json({'ok': True})

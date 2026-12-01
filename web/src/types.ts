@@ -18,6 +18,8 @@ export interface Light {
   b: number;
   k: number;
   fx: FxKind | 'pattern' | null;
+  scene?: { id: string; name: string; kind: 'static' | 'pattern' } | null;
+  pattern?: { id: string | null; name: string } | null;
 }
 
 export interface LightSnap {
