@@ -10,7 +10,6 @@ import { useApp } from '../context';
 import { btnSmall, btnDanger } from './ui';
 import { ScheduleDialog } from './ScheduleDialog';
 import { UserMenu } from './UserMenu';
-import { PatternsDialog } from './PatternsDialog';
 
 const sections: { to: string; label: string; end: boolean; icon: IconName }[] = [
   { to: '/lights', label: 'Lights', end: false, icon: 'lights' },
@@ -26,6 +25,7 @@ const mobileTabs = [
 
 const moreLinks = [
   { to: '/scenes', label: 'Scenes' },
+  { to: '/patterns', label: 'Patterns' },
   { to: '/devices', label: 'All Devices' },
   { to: '/profile', label: 'Profile' },
   { to: '/settings', label: 'Settings' },
@@ -40,8 +40,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const { powerAll, patternsOpen, openPatterns, closePatterns } = useApp();
-  const links = user?.role === 'admin' ? [...moreLinks, { to: '/users', label: 'User Management' }] : moreLinks;
+  const { powerAll } = useApp();
+  const links = user?.role === 'admin' ? [...moreLinks, { to: '/global-presets', label: 'Global Presets' }, { to: '/users', label: 'User Management' }] : moreLinks;
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const branding = useBranding();
@@ -190,11 +190,6 @@ export function AppShell() {
           More
         </h2>
         <ul className="m-0 grid list-none gap-1 p-0">
-          <li>
-            <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left font-medium text-mut hover:bg-soft hover:text-ink" onClick={() => { setMoreOpen(false); openPatterns(); }}>
-              Patterns
-            </button>
-          </li>
           {links.map((l) => (
             <li key={l.to}>
               <NavLink
@@ -211,7 +206,6 @@ export function AppShell() {
         </ul>
       </Modal>
 
-      <PatternsDialog open={patternsOpen} onClose={closePatterns} />
       <ScheduleDialog />
       <ConfirmDialog />
       <ShortcutsDialog open={helpOpen} onClose={() => setHelpOpen(false)} />

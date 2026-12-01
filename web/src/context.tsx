@@ -10,6 +10,7 @@ import type {
   FxKind,
   FxOptions,
   Group,
+  GlobalPreset,
   Light,
   Pattern,
   Preset,
@@ -39,9 +40,9 @@ export interface AppCtx {
   schedules: Schedule[];
   scenes: Scene[];
   patterns: Pattern[];
-  patternsOpen: boolean;
-  openPatterns(): void;
-  closePatterns(): void;
+  globalPresets: GlobalPreset[];
+  saveGlobalPresets(presets: GlobalPreset[]): Promise<ApiResult>;
+  applyGlobalPreset(mac: string, presetId: string): Promise<ApiResult>;
   favorites: Favorite[];
   sun: Sun | null;
   serverTime?: AppState['server_time'];
@@ -69,7 +70,7 @@ export interface AppCtx {
   stopScene(mac: string, sceneId: string): Promise<ApiResult>;
   captureScene(name: string): void;
   updateScenes(scenes: Scene[]): void;
-  updatePatterns(patterns: Pattern[]): void;
+  updatePatterns(patterns: Pattern[]): Promise<ApiResult>;
   updateFavorites(favorites: Favorite[]): void;
   updateGroups(fn: (gs: Group[]) => Group[]): void;
   updateSchedules(fn: (ss: Schedule[]) => Schedule[]): void;
@@ -117,6 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     schedules: [],
     scenes: [],
     patterns: [],
+    global_presets: [],
     favorites: [],
     sun: null,
     settings: DEFAULT_SETTINGS,
@@ -128,7 +130,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const liveRef = useRef(false);
   const [connError, setConnError] = useState<string | null>(null);
   const [noLights, setNoLights] = useState(false);
-  const [patternsOpen, setPatternsOpen] = useState(false);
   const [cardOpen, setCardOpen] = useState<Record<string, boolean>>({});
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [draft, setDraft] = useState<ScheduleDraft | null>(null);
@@ -173,6 +174,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       schedules: keepSaved ? d.schedules.map((x) => ({ ...x, running: s.schedules?.find((y) => y.id === x.id)?.running ?? null })) : s.schedules ?? [],
       scenes: keepSaved ? d.scenes : s.scenes ?? [],
       patterns: keepSaved ? d.patterns : s.patterns ?? [],
+      global_presets: keepSaved ? d.global_presets : s.global_presets ?? [],
       favorites: keepSaved ? d.favorites : s.favorites ?? [],
       sun: s.sun ?? null,
       server_time: s.server_time,
@@ -322,6 +324,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return r;
   }
 
+  async function applyGlobalPreset(mac: string, presetId: string): Promise<ApiResult> {
+    return syncLightCommand('light/' + mac + '/global-preset/' + presetId);
+  }
+
+  async function saveGlobalPresets(presets: GlobalPreset[]): Promise<ApiResult> {
+    const r = await api<{ global_presets: GlobalPreset[] }>('admin/global-presets', 'PUT',
+      { presets, expected: dataRef.current.global_presets });
+    if (r.ok && r.global_presets) {
+      const next = r.global_presets;
+      markSave();
+      dataRef.current = { ...dataRef.current, global_presets: next };
+      setData((d) => ({ ...d, global_presets: next }));
+    } else {
+      void refresh();
+    }
+    return r;
+  }
+
   function startPattern(macs: string[], p: Pattern) {
     void syncLightCommand('pattern/' + p.id + '/apply', { lights: macs }).then((r) => {
       if (!r.ok) setConnError(r.error ?? 'Could not start pattern.');
@@ -397,11 +417,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void api('scenes', 'PUT', { scenes });
   }
 
-  function updatePatterns(patterns: Pattern[]) {
-    dataRef.current = { ...dataRef.current, patterns };
-    markSave();
-    setData((d) => ({ ...d, patterns }));
-    void api('patterns', 'PUT', { patterns });
+  async function updatePatterns(patterns: Pattern[]): Promise<ApiResult> {
+    const r = await api<{ patterns: Pattern[] }>('patterns', 'PUT', { patterns, expected: dataRef.current.patterns });
+    if (r.ok && r.patterns) {
+      const next = r.patterns;
+      markSave();
+      dataRef.current = { ...dataRef.current, patterns: next };
+      setData((d) => ({ ...d, patterns: next }));
+    } else {
+      void refresh();
+    }
+    return r;
   }
 
   function updateFavorites(favorites: Favorite[]) {
@@ -474,9 +500,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     schedules: data.schedules,
     scenes: data.scenes,
     patterns: data.patterns,
-    patternsOpen,
-    openPatterns: () => setPatternsOpen(true),
-    closePatterns: () => setPatternsOpen(false),
+    globalPresets: data.global_presets,
+    saveGlobalPresets,
+    applyGlobalPreset,
     favorites: data.favorites,
     sun: data.sun,
     serverTime: data.server_time,

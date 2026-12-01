@@ -1,16 +1,22 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../auth';
 import { useApp } from '../context';
 import { useDisplay } from '../display';
 import { hueSat, lightHex, lightStatus, lightActivity } from '../color';
 import { FX, STROBE_WARN } from '../constants';
-import type { FxKind, Light } from '../types';
+import type { FxKind, Light, GlobalPreset } from '../types';
 import { btnSmall, card, kelvin, labelRow, lnk, seg, stLine, Switch, titleBtn } from './ui';
 import { FxOptionsFields, fxOptions, noFxSettings, strobeSeconds } from './FxOptionsFields';
 import type { FxSettings } from './FxOptionsFields';
 
 export function LightCard({ light: l }: { light: Light }) {
-  const { isOpen, toggleOpen, setLight, startEffect, stopEffect, stopLights, stopScene, ask } = useApp();
+  const { isOpen, toggleOpen, setLight, startEffect, stopEffect, stopLights, stopScene, ask, globalPresets, applyGlobalPreset } = useApp();
   const { showIps } = useDisplay();
+  const { user } = useAuth();
+  const [presetOpen, setPresetOpen] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [presetError, setPresetError] = useState('');
   const [funOpen, setFunOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [stopError, setStopError] = useState('');
@@ -18,6 +24,16 @@ export function LightCard({ light: l }: { light: Light }) {
   const open = isOpen('l:' + l.mac);
   const col = l.s > 0;
   const c = lightHex(l);
+
+  async function apply(p: GlobalPreset) {
+    if (applying || !l.online) return;
+    setApplying(true); setPresetError('');
+    try {
+      const r = await applyGlobalPreset(l.mac, p.id);
+      if (!r.ok) setPresetError(r.error ?? 'Could not apply preset.');
+      else setPresetOpen(false);
+    } finally { setApplying(false); }
+  }
 
   async function restoreScene() {
     if (!l.scene || stopping) return;
@@ -67,6 +83,22 @@ export function LightCard({ light: l }: { light: Light }) {
         </div>
       )}
       {stopError && <p role="alert" className="m-0 text-[.8rem] text-danger">{stopError}</p>}
+
+      {(globalPresets.length > 0 || user?.role === 'admin') && (
+        <div className="grid gap-2">
+          <button type="button" className={btnSmall + ' justify-self-start'} aria-expanded={presetOpen} onClick={() => setPresetOpen(!presetOpen)}>Presets {presetOpen ? '▾' : '▸'}</button>
+          {presetOpen && <div className="grid gap-2 rounded-lg border border-line p-2">
+            {globalPresets.length === 0 && <p className="m-0 text-[.8rem] text-mut">No global presets configured.</p>}
+            {globalPresets.map((p) => <button key={p.id} type="button" disabled={!l.online || applying} className={btnSmall + ' justify-start text-left'} onClick={() => void apply(p)}>
+              <span className="size-4 flex-none rounded-full border border-line" style={{ background: lightHex(p) }} />
+              <span className="min-w-0 flex-1 break-words">{p.name}</span>
+              <span className="text-mut">{p.b === null ? '' : p.b + '%'}</span>
+            </button>)}
+            {user?.role === 'admin' && <Link to="/global-presets" className="text-[.8rem] text-acc">Manage global presets</Link>}
+          </div>}
+          {presetError && <p role="alert" className="m-0 text-[.8rem] text-danger">{presetError}</p>}
+        </div>
+      )}
 
       {open && (
         <>

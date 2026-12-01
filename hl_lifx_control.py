@@ -52,7 +52,8 @@ sock.bind(('', 0))
 
 
 def save():
-    store.save_data({k: db[k] for k in DATA_KEYS})
+    with store.lock:
+        store.save_data({k: db[k] for k in DATA_KEYS})
 
 
 def num(v, default=0.0):
@@ -77,6 +78,45 @@ def clean_patterns(lst):
         if steps:
             out.append({'id': str(p['id']), 'name': str(p.get('name', '')).strip()[:40] or 'Pattern', 'steps': steps})
     return out
+
+
+def validate_global_presets(raw):
+    """Shared, device-independent single-light presets; reject invalid writes."""
+    if not isinstance(raw, list) or len(raw) > 200:
+        raise ValueError('Provide a list of at most 200 global presets')
+    result, ids = [], set()
+    for p in raw:
+        if not isinstance(p, dict):
+            raise ValueError('Invalid global preset')
+        pid, name = p.get('id'), p.get('name')
+        if not isinstance(pid, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', pid) or pid in ids:
+            raise ValueError('Invalid or duplicate preset ID')
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+            raise ValueError('Preset name must be 1 to 80 characters')
+        power = p.get('power')
+        if power not in ('keep', 'on', 'off'):
+            raise ValueError('Invalid preset power behavior')
+        values = {}
+        for key, lo, hi in (('h', 0, 360), ('s', 0, 100), ('b', 0, 100), ('k', 1500, 9000)):
+            v = p.get(key)
+            if key == 'b' and v is None:
+                values[key] = None  # keep the target light's current brightness
+                continue
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi or not math.isfinite(v):
+                raise ValueError(f'Invalid preset {key} setting')
+            values[key] = v
+        ids.add(pid)
+        result.append({'id': pid, 'name': name.strip(), 'power': power, **values})
+    return result
+
+
+def global_preset_command(preset):
+    command = {key: preset[key] for key in ('h', 's', 'k')}
+    if preset['b'] is not None:
+        command['b'] = preset['b']
+    if preset['power'] != 'keep':
+        command['power'] = preset['power'] == 'on'
+    return command
 
 
 def preset_light_config(raw, members):
@@ -1134,6 +1174,26 @@ class Handler(BaseHTTPRequestHandler):
         # Preview sends LAN commands but never writes group/preset data.
         return self.send_json({'ok': True, 'before': before, 'skipped': skipped})
 
+    def save_global_presets(self, b):
+        # Check the current role under the same lock as the mutation.
+        with store.lock:
+            actor = self.session_user()
+            if not actor:
+                return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+            if actor['role'] != 'admin':
+                return self.send_json({'ok': False, 'error': 'Administrator access required'}, 403)
+            if not isinstance(b, dict):
+                return self.send_json({'ok': False, 'error': 'Invalid preset request'}, 400)
+            try:
+                presets = validate_global_presets(b.get('presets'))
+            except ValueError as exc:
+                return self.send_json({'ok': False, 'error': str(exc)}, 400)
+            if 'expected' in b and b['expected'] != db['global_presets']:
+                return self.send_json({'ok': False, 'error': 'Global presets changed on another device. Reload and try again.'}, 409)
+            store.save_data({'global_presets': presets})
+            db['global_presets'] = presets
+            return self.send_json({'ok': True, 'global_presets': presets})
+
     def read_body(self):
         try:
             n = int(self.headers.get('Content-Length') or 0)
@@ -1185,6 +1245,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
         if parts[1:3] == ['admin', 'users']:
             return self.manage_users(parts, method, b)
+        if path == '/api/admin/global-presets' and method == 'PUT':
+            return self.save_global_presets(b)
         if path == '/api/account' and method == 'PUT':
             with store.lock:
                 current = self.session_user()
@@ -1202,9 +1264,22 @@ class Handler(BaseHTTPRequestHandler):
                                    'server_time': {'epoch': time.time(), 'utc_offset': int(now.utcoffset().total_seconds()),
                                                    'hms': now.strftime('%H:%M:%S')},
                                    'scenes': db['scenes'], 'favorites': db['favorites'],
-                                   'patterns': db['patterns'],
+                                   'patterns': db['patterns'], 'global_presets': db['global_presets'],
                                    'sun': sun_today(), 'version': VERSION,
                                    'diag': {'local_ip': local_ip(db['settings']['broadcast']), 'replies': stats['replies']}})
+        if len(parts) == 5 and parts[1] == 'light' and parts[3] == 'global-preset' and method == 'POST':
+            preset = next((p for p in db['global_presets'] if p['id'] == parts[4]), None)
+            if preset is None:
+                return self.send_json({'ok': False, 'error': 'Global preset not found'}, 404)
+            with lock:
+                d = devices.get(parts[2])
+                if not d or not is_online(d):
+                    return self.send_json({'ok': False, 'error': 'Light is offline'}, 409)
+                fade = round(db['settings']['transition'] * 1000)
+                set_light(d, global_preset_command(preset), fade)
+                d['state_settle_until'] = time.time() + fade / 1000 + 1
+                result = view(d)
+            return self.send_json({'ok': True, 'lights': [result]})
         if len(parts) == 5 and parts[1] == 'light' and parts[3:] == ['scene', 'stop'] and method == 'POST':
             mac = parts[2]
             with lock:
@@ -1305,9 +1380,15 @@ class Handler(BaseHTTPRequestHandler):
             stop_effect(macs)
             return self.send_json({'ok': True, 'lights': light_views(macs)})
         if path == '/api/patterns' and method == 'PUT':
-            db['patterns'] = clean_patterns(b.get('patterns'))
-            save()
-            return self.send_json({'ok': True})
+            if not isinstance(b.get('patterns'), list):
+                return self.send_json({'ok': False, 'error': 'Expected a pattern list'}, 400)
+            patterns = clean_patterns(b['patterns'])
+            with store.lock:
+                if 'expected' in b and b['expected'] != db['patterns']:
+                    return self.send_json({'ok': False, 'error': 'Patterns changed on another device. Reload and try again.'}, 409)
+                store.save_data({'patterns': patterns})
+                db['patterns'] = patterns
+            return self.send_json({'ok': True, 'patterns': patterns})
         if path == '/api/scenes' and method == 'PUT':
             # Editing or removing a saved scene does not undo an already-applied
             # scene or discard its restore point. Its active lights can still stop it.

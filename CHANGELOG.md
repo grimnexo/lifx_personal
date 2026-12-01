@@ -6,7 +6,9 @@ Versions use `MAJOR.MINOR.PATCH`: MAJOR for changes that break `config.json` or 
 
 ## Unreleased — household usability and native-only deployment
 
-- Patterns are accessible directly from the account dropdown, mobile More menu, and Scenes page through a shared modal. Light cards show the current pattern step color and active scene/pattern names, with per-light Stop scene restoring pre-scene color, brightness, white temperature, and power. Recalling the same scene preserves the original restore point; manual overrides clear attribution. Scene patterns turn on reachable lights when needed and restore the original state when stopped or expired.
+- Add administrator-managed global light presets for reusable white temperatures or colors, optional brightness and power behavior; any signed-in user can apply them to an individual light.
+- Move Patterns to a dedicated searchable, sortable page with color previews and a larger create/edit modal. Existing scene references retain their pattern IDs.
+- Patterns are accessible directly from the account dropdown, mobile More menu, and Scenes page through a dedicated page. Light cards show the current pattern step color and active scene/pattern names, with per-light Stop scene restoring pre-scene color, brightness, white temperature, and power. Recalling the same scene preserves the original restore point; manual overrides clear attribution. Scene patterns turn on reachable lights when needed and restore the original state when stopped or expired.
 - Group presets now have a modal editor for per-light power, color/white, brightness, bulk configuration and optional temporary live preview. Editing preserves the preset ID used by schedules.
 - Administrator account management, role migration, account preferences, password/PIN resets and session revocation.
 - Renewable one-year HttpOnly sessions for trusted household devices.

@@ -38,6 +38,17 @@ export interface Preset {
   hidden?: boolean;
 }
 
+// Global presets are reusable on any individual light, unlike group snapshots.
+export interface GlobalPreset {
+  id: string;
+  name: string;
+  h: number;
+  s: number;
+  k: number;
+  b: number | null;
+  power: 'keep' | 'on' | 'off';
+}
+
 export interface PatternStep {
   h: number;
   s: number;
@@ -144,6 +155,7 @@ export interface AppState {
   schedules: Schedule[];
   scenes: Scene[];
   patterns: Pattern[];
+  global_presets: GlobalPreset[];
   favorites: Favorite[];
   sun: Sun | null;
   server_time?: { epoch: number; utc_offset: number; hms: string };

@@ -4,7 +4,7 @@ Standard library only. The database file is lifx.db beside hl_lifx_control.py.""
 import hashlib, json, sqlite3, threading, time, secrets
 from pathlib import Path
 
-LIST_KEYS = ('groups', 'schedules', 'scenes', 'favorites', 'patterns')
+LIST_KEYS = ('groups', 'schedules', 'scenes', 'favorites', 'patterns', 'global_presets')
 SESSION_SECONDS = 365 * 24 * 3600
 DATA_KEYS = ('settings',) + LIST_KEYS
 

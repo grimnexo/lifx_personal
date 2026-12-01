@@ -9,6 +9,8 @@ import { LightsPage } from './pages/LightsPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ScenesPage } from './pages/ScenesPage';
+import { PatternsPage } from './pages/PatternsPage';
+import { GlobalPresetsPage } from './pages/GlobalPresetsPage';
 import { UsersPage } from './pages/UsersPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -30,6 +32,8 @@ export default function App() {
         <Route path="lights" element={<LightsPage />} />
         <Route path="rooms" element={<Navigate to="/groups" replace />} />
         <Route path="scenes" element={<ScenesPage />} />
+        <Route path="patterns" element={<PatternsPage />} />
+        <Route path="global-presets" element={<GlobalPresetsPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="groups" element={<GroupsPage />} />
         <Route path="schedules" element={<SchedulesPage />} />

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { hexToHsb } from '../color';
 import { useApp } from '../context';
 import type { Scene } from '../types';
@@ -10,7 +11,7 @@ const row = 'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2
 const sceneLightCount = (s: Scene) => new Set([...Object.keys(s.lights), ...s.patterns.flatMap((p) => p.lights)]).size;
 
 export function ScenesMenu() {
-  const { scenes, lights, groups, settings, recallScene, captureScene, applyToLights, openPatterns } = useApp();
+  const { scenes, lights, groups, settings, recallScene, captureScene, applyToLights } = useApp();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [editor, setEditor] = useState<{ scene: Scene | null } | null>(null);
@@ -185,15 +186,7 @@ export function ScenesMenu() {
               >
                 Save current lights as scene{'\u2026'}
               </button>
-              <button
-                type="button"
-                className={row}
-                onClick={() => {
-                  openPatterns();
-                }}
-              >
-                Patterns{'\u2026'}
-              </button>
+              <Link to="/patterns" className={row + ' no-underline'}>Patterns</Link>
             </>
           )}
         </div>

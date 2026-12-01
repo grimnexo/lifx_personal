@@ -147,7 +147,7 @@ function SceneForm({ scene, onClose }: { scene: Scene | null; onClose: () => voi
                     ))}
                   </select>
                 ) : (
-                  <span className="text-[.85rem] text-mut">Create a pattern from the Scenes menu first.</span>
+                  <span className="text-[.85rem] text-mut">Create a pattern on the Patterns page first.</span>
                 ))}
               {assignments.length > 1 && (
                 <button

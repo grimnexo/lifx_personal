@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useApp } from '../context';
+import { useAuth } from '../auth';
+import { Link } from 'react-router-dom';
 import { useDisplay } from '../display';
 import { plural } from '../constants';
 import { APP_ICONS, APP_ICON_LABELS, DEFAULT_LABEL, LABEL_MAX, brandLabel, iconFromFile, updateBranding, useBranding, type AppIcon } from '../branding';
@@ -86,8 +88,9 @@ function problem(f: Form): string | null {
 
 export function SettingsPage() {
   const { loaded } = useApp();
+  const { user } = useAuth();
   if (!loaded) return <p className="text-mut">Loading settings&hellip;</p>;
-  return <SettingsForm />;
+  return <>{user?.role === 'admin' && <div className="mb-4 flex justify-end"><Link className={btnSmall} to="/global-presets">Manage global presets</Link></div>}<SettingsForm /></>;
 }
 
 function SettingsForm() {
