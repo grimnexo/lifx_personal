@@ -70,7 +70,7 @@ def main():
             break
         print('Username must be 3-32 letters, numbers, underscores, periods, or hyphens.')
     user = {'id': secrets.token_hex(6), 'username': username, 'name': username,
-            'theme': 'auto', 'password': password_hash(get_password()), 'pin': None}
+            'theme': 'auto', 'password': password_hash(get_password()), 'pin': None, 'role': 'admin'}
     store.insert_user(user)
     print('Administrator account created. No default test/test account was generated.')
 

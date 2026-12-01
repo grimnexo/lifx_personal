@@ -165,7 +165,7 @@ def appearance_of(u):
 
 def public_user(u):
     return {'id': u['id'], 'username': u['username'], 'name': u['name'], **appearance_of(u),
-            'hasPin': bool(u.get('pin'))}
+            'hasPin': bool(u.get('pin')), 'role': u['role']}
 
 
 if store.user_count() == 0:
@@ -700,7 +700,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         last, idle = None, 0
         try:
-            while True:
+            while self.session_user():
                 with lock:
                     snap = json.dumps([view(d) for d in devices.values()])
                 if snap != last:
@@ -743,7 +743,8 @@ class Handler(BaseHTTPRequestHandler):
     def login(self, b):
         name = str(b.get('username', '')).strip()
         user = store.user_by_name(name)
-        tries = attempts.setdefault(name, [0, 0.0])
+        key = name.casefold()
+        tries = attempts.setdefault(key, [0, 0.0])
         if tries[1] > time.time():
             return self.send_json({'ok': False, 'error': 'Too many attempts. Wait a minute and try again.'}, 429)
         use_pin = 'pin' in b
@@ -754,7 +755,7 @@ class Handler(BaseHTTPRequestHandler):
             if tries[0] >= 5:
                 tries[:] = [0, time.time() + 60]
             return self.send_json({'ok': False, 'error': 'Wrong username or ' + ('PIN' if use_pin else 'password')}, 401)
-        attempts.pop(name, None)
+        attempts.pop(key, None)
         token = secrets.token_urlsafe(32)
         store.create_session(token, user['id'], time.time() + SESSION_SECONDS)
         self.send_json({'ok': True, 'user': public_user(user), 'token': token},
@@ -762,7 +763,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def auth_route(self, path, method, b):
         if path == '/api/auth/login' and method == 'POST':
-            return self.login(b)
+            # Serialize login with password resets and account deletion.
+            with store.lock:
+                return self.login(b)
         if path == '/api/auth/logout' and method == 'POST':
             store.delete_session(self.session_token())
             return self.send_json({'ok': True}, headers=[('Set-Cookie', 'lifx_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')])
@@ -787,8 +790,8 @@ class Handler(BaseHTTPRequestHandler):
         if changes_secret and not check_secret(str(b.get('currentPassword', '')), user['password']):
             return self.send_json({'ok': False, 'error': 'Current password is wrong'}, 403)
         new_pw = str(b['newPassword']) if 'newPassword' in b else None
-        if new_pw is not None and len(new_pw) < 4:
-            return self.send_json({'ok': False, 'error': 'Password must be at least 4 characters'}, 400)
+        if new_pw is not None and not 12 <= len(new_pw) <= 1024:
+            return self.send_json({'ok': False, 'error': 'Password must be 12 to 1024 characters'}, 400)
         pin = str(b['pin']).strip() if 'pin' in b else None
         if pin and not (pin.isdigit() and 4 <= len(pin) <= 8):
             return self.send_json({'ok': False, 'error': 'PIN must be 4 to 8 digits'}, 400)
@@ -802,9 +805,82 @@ class Handler(BaseHTTPRequestHandler):
             store.update_user(user)
         except sqlite3.Error as e:
             return self.send_json({'ok': False, 'error': f'Could not save account: {e}'}, 500)
-        if new_pw is not None:
+        if changes_secret:
             store.delete_other_sessions(user['id'], self.session_token())
         self.send_json({'ok': True, 'user': public_user(user)})
+
+    def manage_users(self, parts, method, b):
+        # Check permissions on the server, not just the navigation. Hold the
+        # store lock through authorization and mutation to prevent stale roles
+        # or concurrent edits from undoing a reset/deletion.
+        with store.lock:
+            actor = self.session_user()
+            if not actor:
+                return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+            if actor['role'] != 'admin':
+                return self.send_json({'ok': False, 'error': 'Administrator access required'}, 403)
+
+            def error(message, status=400):
+                return self.send_json({'ok': False, 'error': message}, status)
+
+            if len(parts) == 3 and method == 'GET':
+                return self.send_json({'ok': True, 'users': [public_user(u) for u in store.list_users()]})
+            creating = len(parts) == 3 and method == 'POST'
+            editing = len(parts) == 4 and method == 'PUT'
+            deleting = len(parts) == 5 and parts[4] == 'delete' and method == 'POST'
+            if not (creating or editing or deleting):
+                return error('Not found', 404)
+            target = None if creating else store.user_by_id(parts[3])
+            if not creating and not target:
+                return error('User not found', 404)
+            if target and target['id'] == actor['id']:
+                return error('Manage your own account in Profile; you cannot delete or change your own role here.', 400)
+            if deleting:
+                store.delete_user(target['id'])
+                return self.send_json({'ok': True})
+
+            name = b.get('name', target['name'] if target else '')
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 40:
+                return error('Display name must be 1 to 40 characters')
+            role = b.get('role', target['role'] if target else 'member')
+            if role not in ('admin', 'member'):
+                return error('Unknown account role')
+            appearance = appearance_of(target or {})
+            for key, options in APPEARANCE_OPTIONS.items():
+                value = b.get(key, appearance[key])
+                if value not in options:
+                    return error(f'Unknown value for {key}')
+                appearance[key] = value
+
+            new_pw = b.get('password')
+            if (creating or 'password' in b) and (not isinstance(new_pw, str) or not 12 <= len(new_pw) <= 1024):
+                return error('Password must be 12 to 1024 characters')
+            clear_pin = b.get('clearPin', False)
+            if not isinstance(clear_pin, bool):
+                return error('clearPin must be a boolean')
+            if creating:
+                username = b.get('username', '')
+                if not isinstance(username, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{3,32}', username):
+                    return error('Username must be 3-32 letters, numbers, underscores, periods, or hyphens')
+                if store.user_by_name(username):
+                    return error('Username already exists', 409)
+                target = new_user(username, name.strip(), new_pw)
+                target.update(appearance, role=role)
+                try:
+                    store.insert_user(target)
+                except sqlite3.IntegrityError:
+                    return error('Username already exists', 409)
+            else:
+                revoke = new_pw is not None or clear_pin or role != target['role']
+                target.update(appearance, name=name.strip(), role=role)
+                if new_pw is not None:
+                    target['password'] = hash_secret(new_pw)
+                    # A reset must invalidate the old PIN as well.
+                    target['pin'] = None
+                if clear_pin:
+                    target['pin'] = None
+                store.update_managed_user(target, revoke=revoke)
+            return self.send_json({'ok': True, 'user': public_user(target)}, 201 if creating else 200)
 
     def read_body(self):
         try:
@@ -855,8 +931,14 @@ class Handler(BaseHTTPRequestHandler):
         user = self.session_user()
         if not user:
             return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+        if parts[1:3] == ['admin', 'users']:
+            return self.manage_users(parts, method, b)
         if path == '/api/account' and method == 'PUT':
-            return self.update_account(user, b)
+            with store.lock:
+                current = self.session_user()
+                if not current:
+                    return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+                return self.update_account(current, b)
         if path == '/api/events' and method == 'GET':
             return self.stream_events()
         if path == '/api/state':
