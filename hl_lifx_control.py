@@ -4,7 +4,7 @@ Standard library only (Python 3.8+). See README.md."""
 import datetime as dt, hashlib, hmac, ipaddress, json, math, mimetypes, os, random, re, secrets, socket, sqlite3, struct, threading, time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from lifx_db import DATA_KEYS, LIST_KEYS, Store, import_legacy_if_empty
+from lifx_db import DATA_KEYS, LIST_KEYS, SESSION_SECONDS, Store, import_legacy_if_empty
 
 VERSION = '1.1.0'  # bump on every release and add an entry to CHANGELOG.md
 PORT = int(os.environ.get('PORT', 8080))
@@ -62,17 +62,6 @@ def num(v, default=0.0):
         return default
 
 
-def clean_rooms(lst):
-    out, taken = [], set()
-    for r in lst if isinstance(lst, list) else []:
-        if not isinstance(r, dict) or not str(r.get('id', '')).strip():
-            continue
-        macs = [m for m in r.get('lights', []) if isinstance(m, str) and m not in taken]
-        taken.update(macs)
-        out.append({'id': str(r['id']), 'name': str(r.get('name', '')).strip()[:40] or 'Room', 'lights': macs})
-    return out
-
-
 def macs_of(lst):
     return [m for m in lst if isinstance(m, str)] if isinstance(lst, list) else []
 
@@ -116,7 +105,7 @@ def clean_kelvin(lst):
 
 def clean_favorites(lst):
     return [{'type': f['type'], 'id': str(f['id'])} for f in (lst if isinstance(lst, list) else [])
-            if isinstance(f, dict) and f.get('type') in ('light', 'group', 'room', 'scene') and f.get('id')]
+            if isinstance(f, dict) and f.get('type') in ('light', 'group', 'scene') and f.get('id')]
 
 
 db['scenes'] = clean_scenes(db['scenes'])
@@ -124,7 +113,6 @@ db['patterns'] = clean_patterns(db['patterns'])
 
 
 PBKDF2_ROUNDS = 200_000
-SESSION_SECONDS = 30 * 24 * 3600
 attempts = {}  # username -> [failed count, locked until]
 
 
@@ -165,7 +153,8 @@ def appearance_of(u):
 
 def public_user(u):
     return {'id': u['id'], 'username': u['username'], 'name': u['name'], **appearance_of(u),
-            'hasPin': bool(u.get('pin')), 'role': u['role']}
+            'hasPin': bool(u.get('pin')), 'role': u['role'],
+            'showIps': u.get('showIps', False), 'hour24': u.get('hour24', True)}
 
 
 if store.user_count() == 0:
@@ -740,6 +729,9 @@ class Handler(BaseHTTPRequestHandler):
     def session_user(self):
         return store.session_user(self.session_token())
 
+    def session_cookie(self, token):
+        return ('Set-Cookie', f'lifx_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_SECONDS}')
+
     def login(self, b):
         name = str(b.get('username', '')).strip()
         user = store.user_by_name(name)
@@ -758,8 +750,7 @@ class Handler(BaseHTTPRequestHandler):
         attempts.pop(key, None)
         token = secrets.token_urlsafe(32)
         store.create_session(token, user['id'], time.time() + SESSION_SECONDS)
-        self.send_json({'ok': True, 'user': public_user(user), 'token': token},
-                       headers=[('Set-Cookie', f'lifx_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_SECONDS}')])
+        self.send_json({'ok': True, 'user': public_user(user)}, headers=[self.session_cookie(token)])
 
     def auth_route(self, path, method, b):
         if path == '/api/auth/login' and method == 'POST':
@@ -773,7 +764,12 @@ class Handler(BaseHTTPRequestHandler):
         if not user:
             return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
         if path == '/api/auth/me' and method == 'GET':
-            return self.send_json({'ok': True, 'user': public_user(user)})
+            with store.lock:
+                token = self.session_token()
+                user = store.session_user(token)
+                if not user or not store.renew_session(token):
+                    return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+                return self.send_json({'ok': True, 'user': public_user(user)}, headers=[self.session_cookie(token)])
         self.send_json({'error': 'not found'}, 404)
 
     def update_account(self, user, b):
@@ -795,6 +791,11 @@ class Handler(BaseHTTPRequestHandler):
         pin = str(b['pin']).strip() if 'pin' in b else None
         if pin and not (pin.isdigit() and 4 <= len(pin) <= 8):
             return self.send_json({'ok': False, 'error': 'PIN must be 4 to 8 digits'}, 400)
+        for key in ('showIps', 'hour24'):
+            if key in b:
+                if not isinstance(b[key], bool):
+                    return self.send_json({'ok': False, 'error': f'{key} must be a boolean'}, 400)
+                user[key] = b[key]
         user['name'] = name
         user.update(appearance)
         if new_pw is not None:
@@ -828,13 +829,17 @@ class Handler(BaseHTTPRequestHandler):
             creating = len(parts) == 3 and method == 'POST'
             editing = len(parts) == 4 and method == 'PUT'
             deleting = len(parts) == 5 and parts[4] == 'delete' and method == 'POST'
-            if not (creating or editing or deleting):
+            revoking = len(parts) == 5 and parts[4] == 'revoke' and method == 'POST'
+            if not (creating or editing or deleting or revoking):
                 return error('Not found', 404)
             target = None if creating else store.user_by_id(parts[3])
             if not creating and not target:
                 return error('User not found', 404)
             if target and target['id'] == actor['id']:
                 return error('Manage your own account in Profile; you cannot delete or change your own role here.', 400)
+            if revoking:
+                store.delete_other_sessions(target['id'], '')
+                return self.send_json({'ok': True})
             if deleting:
                 store.delete_user(target['id'])
                 return self.send_json({'ok': True})
@@ -850,6 +855,12 @@ class Handler(BaseHTTPRequestHandler):
                 value = b.get(key, appearance[key])
                 if value not in options:
                     return error(f'Unknown value for {key}')
+                appearance[key] = value
+
+            for key, default in (('showIps', False), ('hour24', True)):
+                value = b.get(key, (target or {}).get(key, default))
+                if not isinstance(value, bool):
+                    return error(f'{key} must be a boolean')
                 appearance[key] = value
 
             new_pw = b.get('password')
@@ -949,7 +960,7 @@ class Handler(BaseHTTPRequestHandler):
                                    'schedules': [dict(s, next=next_fire(s), running=running_view(s['id'])) for s in db['schedules']],
                                    'server_time': {'epoch': time.time(), 'utc_offset': int(now.utcoffset().total_seconds()),
                                                    'hms': now.strftime('%H:%M:%S')},
-                                   'rooms': db['rooms'], 'scenes': db['scenes'], 'favorites': db['favorites'],
+                                   'scenes': db['scenes'], 'favorites': db['favorites'],
                                    'patterns': db['patterns'],
                                    'sun': sun_today(), 'version': VERSION,
                                    'diag': {'local_ip': local_ip(db['settings']['broadcast']), 'replies': stats['replies']}})
@@ -1019,11 +1030,6 @@ class Handler(BaseHTTPRequestHandler):
                 s['manual_runs'] = o.get('manual_runs', 0)
             save()
             return self.send_json({'ok': True})
-        if len(parts) == 3 and parts[1] == 'room':
-            room = next((r for r in db['rooms'] if r['id'] == parts[2]), None)
-            if room and 'power' in b:
-                apply(room['lights'], {'power': bool(b['power'])})
-            return self.send_json({'ok': bool(room)}, 200 if room else 404)
         if len(parts) == 4 and parts[1] == 'scene' and parts[3] == 'apply':
             sc = next((s for s in db['scenes'] if s['id'] == parts[2]), None)
             for mac, c in (sc['lights'].items() if sc else []):
@@ -1043,10 +1049,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'ok': True})
         if path == '/api/patterns' and method == 'PUT':
             db['patterns'] = clean_patterns(b.get('patterns'))
-            save()
-            return self.send_json({'ok': True})
-        if path == '/api/rooms' and method == 'PUT':
-            db['rooms'] = clean_rooms(b.get('rooms'))
             save()
             return self.send_json({'ok': True})
         if path == '/api/scenes' and method == 'PUT':

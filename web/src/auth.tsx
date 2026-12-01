@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { api, setSessionToken } from './api';
+import { api } from './api';
 import { applyAppearance, normalizeAppearance, type Appearance } from './theme';
 import type { ApiResult } from './types';
 
@@ -9,6 +9,9 @@ export interface User extends Appearance {
   username: string;
   name: string;
   hasPin: boolean;
+  role: 'admin' | 'member';
+  showIps: boolean;
+  hour24: boolean;
 }
 
 interface AuthCtx {
@@ -51,23 +54,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      void api<{ user: User }>('auth/me', 'GET').then((r) => {
+        if (active && r.user) { applyUserAppearance(r.user); setUser(r.user); }
+      });
+    };
+    const timer = window.setInterval(refresh, 15 * 60 * 1000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+  }, [userId]);
+
   const value = useMemo<AuthCtx>(
     () => ({
       user,
       ready,
       async signIn(username, secret, method) {
         const body = method === 'pin' ? { username, pin: secret } : { username, password: secret };
-        const r = await api<{ user: User; token: string }>('auth/login', 'POST', body);
+        const r = await api<{ user: User }>('auth/login', 'POST', body);
         if (!r.user) return r.error ?? 'Sign in failed.';
-        setSessionToken(r.token ?? null);
         applyUserAppearance(r.user);
         setUser(r.user);
         return null;
       },
       async signOut() {
-        await api('auth/logout', 'POST');
-        setSessionToken(null);
-        setUser(null);
+        const r = await api('auth/logout', 'POST');
+        if (r.ok) setUser(null);
       },
       async saveAccount(body) {
         const r = await api<{ user: User }>('account', 'PUT', body);

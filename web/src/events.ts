@@ -1,6 +1,6 @@
 import type { Light } from './types';
 
-// fetch rather than EventSource, so the session token can be sent as a header.
+// Same-origin HttpOnly session cookie authenticates the stream.
 export function subscribeLights(onLights: (lights: Light[]) => void, onLive: (live: boolean) => void): () => void {
   let stopped = false;
   let ctrl: AbortController | null = null;
@@ -9,9 +9,8 @@ export function subscribeLights(onLights: (lights: Light[]) => void, onLive: (li
     while (!stopped) {
       ctrl = new AbortController();
       try {
-        const token = sessionStorage.getItem('lifx_session_token');
         const r = await fetch('/api/events', {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: 'same-origin',
           signal: ctrl.signal,
         });
         if (r.status === 401) {

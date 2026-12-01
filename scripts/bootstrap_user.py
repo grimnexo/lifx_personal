@@ -54,6 +54,7 @@ def main():
         if not user:
             raise SystemExit('User not found.')
         user['password'] = password_hash(get_password())
+        user['pin'] = None
         store.update_user(user)
         store.delete_other_sessions(user['id'], '')
         print('Password reset; existing sessions for this user were revoked.')

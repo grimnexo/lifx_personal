@@ -209,7 +209,7 @@ function PasswordCard() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (form.next.length < 4) return setMsg({ ok: false, text: 'Use at least 4 characters.' });
+    if (form.next.length < 12) return setMsg({ ok: false, text: 'Use at least 12 characters.' });
     if (form.next !== form.confirm) return setMsg({ ok: false, text: 'The new passwords don\u2019t match.' });
     const r = await saveAccount({ currentPassword: form.current, newPassword: form.next });
     if (r.ok) {
