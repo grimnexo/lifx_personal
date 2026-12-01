@@ -8,7 +8,8 @@ import { GroupsPage } from './pages/GroupsPage';
 import { LightsPage } from './pages/LightsPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { RoomsPage } from './pages/RoomsPage';
+import { ScenesPage } from './pages/ScenesPage';
+import { UsersPage } from './pages/UsersPage';
 import { SchedulesPage } from './pages/SchedulesPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -27,7 +28,9 @@ export default function App() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="lights" element={<LightsPage />} />
-        <Route path="rooms" element={<RoomsPage />} />
+        <Route path="rooms" element={<Navigate to="/groups" replace />} />
+        <Route path="scenes" element={<ScenesPage />} />
+        <Route path="users" element={<UsersPage />} />
         <Route path="groups" element={<GroupsPage />} />
         <Route path="schedules" element={<SchedulesPage />} />
         <Route path="devices" element={<DevicesPage />} />

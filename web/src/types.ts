@@ -76,12 +76,6 @@ export interface Action {
   fade?: number;
 }
 
-export interface Room {
-  id: string;
-  name: string;
-  lights: string[];
-}
-
 export interface ScenePattern {
   pattern: string;
   lights: string[];
@@ -95,7 +89,7 @@ export interface Scene {
 }
 
 export interface Favorite {
-  type: 'light' | 'group' | 'room' | 'scene';
+  type: 'light' | 'group' | 'scene';
   id: string;
 }
 
@@ -146,7 +140,6 @@ export interface AppState {
   lights: Light[];
   groups: Group[];
   schedules: Schedule[];
-  rooms: Room[];
   scenes: Scene[];
   patterns: Pattern[];
   favorites: Favorite[];

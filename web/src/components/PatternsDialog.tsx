@@ -16,7 +16,7 @@ export function PatternsDialog({ open, onClose }: { open: boolean; onClose: () =
 }
 
 function PatternsContent({ onClose }: { onClose: () => void }) {
-  const { patterns, lights, rooms, updatePatterns, startPattern, stopLights, ask } = useApp();
+  const { patterns, lights, groups, updatePatterns, startPattern, stopLights, ask } = useApp();
   const [editing, setEditing] = useState<Pattern | 'new' | null>(null);
   const [applyId, setApplyId] = useState(patterns[0]?.id ?? '');
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -89,7 +89,7 @@ function PatternsContent({ onClose }: { onClose: () => void }) {
               ))}
             </select>
           </label>
-          <LightPicker lights={lights} rooms={rooms} selected={picked} onChange={setPicked} />
+          <LightPicker lights={lights} groups={groups} selected={picked} onChange={setPicked} />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"

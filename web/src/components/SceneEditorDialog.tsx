@@ -38,7 +38,7 @@ export function SceneEditorDialog({
 }
 
 function SceneForm({ scene, onClose }: { scene: Scene | null; onClose: () => void }) {
-  const { scenes, lights, rooms, patterns, updateScenes, ask } = useApp();
+  const { scenes, lights, groups, patterns, updateScenes, ask } = useApp();
   const [name, setName] = useState(scene?.name ?? '');
   const [assignments, setAssignments] = useState<Assignment[]>(() => fromScene(scene, patterns));
 
@@ -99,7 +99,7 @@ function SceneForm({ scene, onClose }: { scene: Scene | null; onClose: () => voi
       </label>
 
       <p className="m-0 text-[.85rem] text-mut">
-        Each part of the scene picks some lights (from any rooms) and gives them a solid color, a pattern, or turns them off.
+        Each part of the scene picks some lights (from any groups) and gives them a solid color, a pattern, or turns them off.
         A light can only be in one part.
       </p>
 
@@ -161,7 +161,7 @@ function SceneForm({ scene, onClose }: { scene: Scene | null; onClose: () => voi
             </div>
             <LightPicker
               lights={lights}
-              rooms={rooms}
+              groups={groups}
               selected={a.lights}
               locked={locked}
               onChange={(next) => update(a.id, { lights: next })}

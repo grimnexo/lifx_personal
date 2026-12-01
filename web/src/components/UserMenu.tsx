@@ -76,6 +76,8 @@ export function UserMenu({ align = 'right', drop = 'down', block = false, compac
             <div className="truncate text-[.8rem] text-mut">@{user?.username}</div>
           </div>
           <div className="my-1 h-px bg-line" />
+          {user?.role === 'admin' && <Link to="/users" role="menuitem" className={item} onClick={() => setOpen(false)}>User Management</Link>}
+          <Link to="/scenes" role="menuitem" className={item} onClick={() => setOpen(false)}>Scenes</Link>
           <Link to="/profile" role="menuitem" className={item} onClick={() => setOpen(false)}>
             Profile
           </Link>

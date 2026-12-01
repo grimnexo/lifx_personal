@@ -15,7 +15,7 @@ interface Tile {
 }
 
 export function FavoritesBar() {
-  const { favorites, lights, groups, rooms, scenes, setLight, powerGroup, powerRoom, recallScene } = useApp();
+  const { favorites, lights, groups, scenes, setLight, powerGroup, recallScene } = useApp();
   const [editing, setEditing] = useState(false);
 
   const tiles: Tile[] = [];
@@ -33,7 +33,7 @@ export function FavoritesBar() {
         key: 'light:' + l.mac,
         name: l.label,
         sub: lightStatus(l),
-        color: lit ? lightHex(l) : 'var(--line)',
+        color: lightHex(l),
         on: lit,
         toggle: () => setLight(l.mac, { on: !l.on }, { power: !l.on }),
       };
@@ -50,20 +50,6 @@ export function FavoritesBar() {
         color: groupColor(g.members, lights) ?? 'var(--line)',
         on,
         toggle: () => powerGroup(g, !on),
-      };
-    }
-    if (f.type === 'room') {
-      const r = rooms.find((x) => x.id === f.id);
-      if (!r) return null;
-      const members = lights.filter((l) => r.lights.includes(l.mac));
-      const on = members.some((l) => l.on && l.online);
-      return {
-        key: 'room:' + r.id,
-        name: r.name,
-        sub: plural(members.length),
-        color: groupColor(r.lights, lights) ?? 'var(--line)',
-        on,
-        toggle: () => powerRoom(r, !on),
       };
     }
     const s = scenes.find((x) => x.id === f.id);
@@ -93,7 +79,7 @@ export function FavoritesBar() {
 
       {tiles.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-line bg-card p-4 shadow-card">
-          <span className="text-mut">Pin lights, rooms, groups or scenes here for one-tap control.</span>
+          <span className="text-mut">Pin lights, groups or scenes here for one-tap control.</span>
           <button type="button" className={btnSmall} onClick={() => setEditing(true)}>
             Choose favorites
           </button>
@@ -131,7 +117,7 @@ export function FavoritesBar() {
 }
 
 function FavoritesDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { favorites, lights, groups, rooms, scenes, updateFavorites } = useApp();
+  const { favorites, lights, groups, scenes, updateFavorites } = useApp();
   const isFav = (type: Favorite['type'], id: string) => favorites.some((f) => f.type === type && f.id === id);
 
   function toggle(type: Favorite['type'], id: string, on: boolean) {
@@ -149,11 +135,6 @@ function FavoritesDialog({ open, onClose }: { open: boolean; onClose: () => void
         <Choices title="Lights">
           {lights.map((l) => (
             <Choice key={l.mac} label={l.label} checked={isFav('light', l.mac)} onChange={(v) => toggle('light', l.mac, v)} />
-          ))}
-        </Choices>
-        <Choices title="Rooms">
-          {rooms.map((r) => (
-            <Choice key={r.id} label={r.name} checked={isFav('room', r.id)} onChange={(v) => toggle('room', r.id, v)} />
           ))}
         </Choices>
         <Choices title="Groups">

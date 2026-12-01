@@ -13,7 +13,6 @@ import type {
   Light,
   Pattern,
   Preset,
-  Room,
   Scene,
   Schedule,
   SectionKey,
@@ -38,7 +37,6 @@ export interface AppCtx {
   lights: Light[];
   groups: Group[];
   schedules: Schedule[];
-  rooms: Room[];
   scenes: Scene[];
   patterns: Pattern[];
   favorites: Favorite[];
@@ -63,10 +61,8 @@ export interface AppCtx {
   startPattern(macs: string[], p: Pattern): void;
   stopLights(macs: string[]): void;
   applyPreset(g: Group, p: Preset): void;
-  powerRoom(room: Room, on: boolean): void;
   recallScene(scene: Scene): void;
   captureScene(name: string): void;
-  updateRooms(rooms: Room[]): void;
   updateScenes(scenes: Scene[]): void;
   updatePatterns(patterns: Pattern[]): void;
   updateFavorites(favorites: Favorite[]): void;
@@ -114,7 +110,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lights: [],
     groups: [],
     schedules: [],
-    rooms: [],
     scenes: [],
     patterns: [],
     favorites: [],
@@ -170,7 +165,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lights: keepEdits ? d.lights : s.lights ?? [],
       groups: keepSaved ? d.groups : s.groups ?? [],
       schedules: keepSaved ? d.schedules.map((x) => ({ ...x, running: s.schedules?.find((y) => y.id === x.id)?.running ?? null })) : s.schedules ?? [],
-      rooms: keepSaved ? d.rooms : s.rooms ?? [],
       scenes: keepSaved ? d.scenes : s.scenes ?? [],
       patterns: keepSaved ? d.patterns : s.patterns ?? [],
       favorites: keepSaved ? d.favorites : s.favorites ?? [],
@@ -324,12 +318,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void api('groups', 'PUT', { groups });
   }
 
-  function powerRoom(room: Room, on: boolean) {
-    markEdit();
-    updateLights((l) => room.lights.includes(l.mac), { on });
-    void api('room/' + room.id, 'POST', { power: on });
-  }
-
   function recallScene(scene: Scene) {
     markEdit();
     const patterned = new Set(scene.patterns.flatMap((r) => r.lights));
@@ -353,13 +341,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     updateScenes([...dataRef.current.scenes, { id, name, lights, patterns: [] }]);
-  }
-
-  function updateRooms(rooms: Room[]) {
-    dataRef.current = { ...dataRef.current, rooms };
-    markSave();
-    setData((d) => ({ ...d, rooms }));
-    void api('rooms', 'PUT', { rooms });
   }
 
   function updateScenes(scenes: Scene[]) {
@@ -444,7 +425,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lights,
     groups: data.groups,
     schedules: data.schedules,
-    rooms: data.rooms,
     scenes: data.scenes,
     patterns: data.patterns,
     favorites: data.favorites,
@@ -469,10 +449,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startPattern,
     stopLights,
     applyPreset,
-    powerRoom,
     recallScene,
     captureScene,
-    updateRooms,
     updateScenes,
     updatePatterns,
     updateFavorites,
