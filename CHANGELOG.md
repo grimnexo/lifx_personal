@@ -6,6 +6,7 @@ Versions use `MAJOR.MINOR.PATCH`: MAJOR for changes that break `config.json` or 
 
 ## Unreleased — household usability and native-only deployment
 
+- Dashboard scene favorites now toggle on and off, restoring each still-controlled light to its pre-scene color, brightness and power state. Active state is synchronized across devices; offline restorations can be retried.
 - Add administrator-managed global light presets for reusable white temperatures or colors, optional brightness and power behavior; any signed-in user can apply them to an individual light.
 - Move Patterns to a dedicated searchable, sortable page with color previews and a larger create/edit modal. Existing scene references retain their pattern IDs.
 - Patterns are accessible directly from the account dropdown, mobile More menu, and Scenes page through a dedicated page. Light cards show the current pattern step color and active scene/pattern names, with per-light Stop scene restoring pre-scene color, brightness, white temperature, and power. Recalling the same scene preserves the original restore point; manual overrides clear attribution. Scene patterns turn on reachable lights when needed and restore the original state when stopped or expired.

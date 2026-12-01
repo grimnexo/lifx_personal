@@ -67,6 +67,7 @@ export interface AppCtx {
   applyPreset(g: Group, p: Preset): void;
   savePreset(groupId: string, preset: Preset, create: boolean): Promise<ApiResult>;
   recallScene(scene: Scene): void;
+  toggleScene(sceneId: string, active: boolean): Promise<ApiResult & { skipped?: string[] }>;
   stopScene(mac: string, sceneId: string): Promise<ApiResult>;
   captureScene(name: string): void;
   updateScenes(scenes: Scene[]): void;
@@ -315,8 +316,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setFx(macs, null);
   }
 
-  async function syncLightCommand(path: string, body?: Body): Promise<ApiResult> {
-    const r = await api<{ lights: Light[] }>(path, 'POST', body);
+  async function syncLightCommand(path: string, body?: Body): Promise<ApiResult & { skipped?: string[] }> {
+    const r = await api<{ lights: Light[]; skipped: string[] }>(path, 'POST', body);
     if (r.ok && r.lights) {
       const states = new Map(r.lights.map((l) => [l.mac, l]));
       setData((d) => ({ ...d, lights: d.lights.map((l) => states.get(l.mac) ?? l) }));
@@ -392,6 +393,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void syncLightCommand('scene/' + scene.id + '/apply').then((r) => {
       if (!r.ok) setConnError(r.error ?? 'Could not apply scene.');
     });
+  }
+
+  async function toggleScene(sceneId: string, active: boolean) {
+    const r = await syncLightCommand('scene/' + sceneId + '/toggle', { active });
+    if (!r.ok) void refresh();
+    return r;
   }
 
   async function stopScene(mac: string, sceneId: string): Promise<ApiResult> {
@@ -527,6 +534,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     applyPreset,
     savePreset,
     recallScene,
+    toggleScene,
     stopScene,
     captureScene,
     updateScenes,

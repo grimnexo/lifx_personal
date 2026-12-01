@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../context';
 import { groupColor, lightHex, lightStatus } from '../color';
 import { plural } from '../constants';
@@ -10,13 +10,34 @@ interface Tile {
   name: string;
   sub: string;
   color: string;
-  on: boolean | null;
+  on: boolean;
+  scene?: boolean;
+  busy?: boolean;
   toggle: () => void;
 }
 
 export function FavoritesBar() {
-  const { favorites, lights, groups, scenes, setLight, powerGroup, recallScene } = useApp();
+  const { favorites, lights, groups, scenes, setLight, powerGroup, toggleScene } = useApp();
   const [editing, setEditing] = useState(false);
+  const pendingRef = useRef(new Set<string>());
+  const [pending, setPending] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  async function changeScene(id: string, active: boolean) {
+    if (pendingRef.current.has(id)) return;
+    pendingRef.current.add(id);
+    setPending(new Set(pendingRef.current));
+    setError(''); setNotice('');
+    try {
+      const r = await toggleScene(id, active);
+      if (!r.ok) setError(r.error ?? 'Could not change scene.');
+      else if (r.skipped?.length) setNotice(active ? r.skipped.length + ' light(s) were unavailable for this scene.' : r.skipped.length + ' light(s) are offline and could not be restored. Reconnect them and tap the active favorite again.');
+    } finally {
+      pendingRef.current.delete(id);
+      setPending(new Set(pendingRef.current));
+    }
+  }
 
   const tiles: Tile[] = [];
   for (const f of favorites) {
@@ -54,13 +75,18 @@ export function FavoritesBar() {
     }
     const s = scenes.find((x) => x.id === f.id);
     if (!s) return null;
+    const owned = lights.filter((l) => l.scene?.id === s.id);
+    const active = owned.length > 0;
+    const offline = owned.filter((l) => !l.online).length;
     return {
       key: 'scene:' + s.id,
       name: s.name,
-      sub: 'Scene',
-      color: 'var(--acc)',
-      on: null,
-      toggle: () => recallScene(s),
+      sub: active ? 'Scene · ' + plural(owned.length) + (offline ? ' · ' + offline + ' offline' : '') : 'Scene',
+      color: active ? 'var(--acc)' : 'var(--soft)',
+      on: active,
+      scene: true,
+      busy: pending.has(s.id),
+      toggle: () => { void changeScene(s.id, !active); },
     };
   }
 
@@ -77,6 +103,8 @@ export function FavoritesBar() {
         )}
       </div>
 
+      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
+      {notice && <p role="status" className="mb-3 text-sm text-mut">{notice}</p>}
       {tiles.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-line bg-card p-4 shadow-card">
           <span className="text-mut">Pin lights, groups or scenes here for one-tap control.</span>
@@ -90,9 +118,11 @@ export function FavoritesBar() {
             <li key={t.key}>
               <button
                 type="button"
-                aria-pressed={t.on ?? undefined}
+                aria-pressed={t.on}
+                aria-busy={t.busy || undefined}
+                disabled={t.busy}
                 onClick={t.toggle}
-                className="flex w-full cursor-pointer items-center gap-3 rounded-[var(--radius)] border border-line bg-card p-3 text-left text-ink shadow-card hover:border-acc"
+                className={`flex w-full cursor-pointer items-center gap-3 rounded-[var(--radius)] border bg-card p-3 text-left text-ink shadow-card hover:border-acc disabled:opacity-60 ${t.scene && t.on ? 'border-acc ring-1 ring-acc' : 'border-line'}`}
               >
                 <span
                   aria-hidden="true"
@@ -102,7 +132,7 @@ export function FavoritesBar() {
                 <span className="grid min-w-0">
                   <span className="truncate font-semibold">{t.name}</span>
                   <span className="truncate text-[.8rem] text-mut">
-                    {t.on === null ? t.sub : t.on ? `On \u00b7 ${t.sub}` : `Off \u00b7 ${t.sub}`}
+                    {t.busy ? 'Updating…' : t.scene ? (t.on ? 'Active · ' : 'Inactive · ') + t.sub : t.on ? `On \u00b7 ${t.sub}` : `Off \u00b7 ${t.sub}`}
                   </span>
                 </span>
               </button>

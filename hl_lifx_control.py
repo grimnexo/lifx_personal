@@ -43,7 +43,7 @@ db['settings']['ips'] = clean_light_ips(db['settings']['ips'])
 for _key in LIST_KEYS:
     db[_key] = store.get_data(_key, [])
 
-lock = threading.Lock()
+lock = threading.RLock()
 devices = {}
 _seq = 0
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -632,6 +632,10 @@ def pattern_step(d, now, instant=False):
     if d.get('fx') != 'pattern' or not p:
         return
     if now >= d['fx_until']:
+        # Keep a scene's restore point if its bulb is unreachable. Retry when
+        # it returns instead of discarding the snapshot after an unconfirmed send.
+        if d.get('scene_before') is not None and not is_online(d):
+            return
         finish_pattern(d)
         return
     if now < p['next']:
@@ -681,7 +685,8 @@ def view(d):
     p = d.get('pat', {}) if online and fx == 'pattern' else {}
     pattern = {'id': p.get('id'), 'name': p.get('name', 'Pattern')} if p else None
     scene = None
-    if online and d.get('scene_id') and (d.get('scene_kind') == 'static' or fx == 'pattern'):
+    # Preserve attribution for unreachable lights with a pending restore point.
+    if d.get('scene_id') and d.get('scene_before') is not None:
         sc = next((sc for sc in db['scenes'] if sc['id'] == d['scene_id']), None)
         scene = {'id': d['scene_id'], 'name': sc['name'] if sc else d.get('scene_name', 'Scene'),
                  'kind': d['scene_kind']}
@@ -713,11 +718,47 @@ def apply_scene(scene):
             d['scene_target'] = (d['h'], d['s'], d['b'], d['k'], d['on'])
             d['scene_settle_until'] = time.time() + fade / 1000 + 1
             changed.append(mac)
-    for run in scene['patterns']:
-        p = next((p for p in db['patterns'] if p['id'] == run['pattern']), None)
-        if p:
-            changed.extend(run_pattern(run['lights'], p, scene_id=scene['id'], scene_name=scene['name']))
+        for run in scene['patterns']:
+            p = next((p for p in db['patterns'] if p['id'] == run['pattern']), None)
+            if p:
+                changed.extend(run_pattern(run['lights'], p, scene_id=scene['id'], scene_name=scene['name']))
     return changed
+
+
+def set_scene_active(scene_id, active):
+    """Idempotently activate or restore a scene's remaining owned lights."""
+    with lock:
+        sc = next((s for s in db['scenes'] if s['id'] == scene_id), None)
+        owned = [d for d in devices.values()
+                 if d.get('scene_id') == scene_id and d.get('scene_before') is not None]
+        if active and not sc:
+            return {'ok': False, 'error': 'Scene not found'}, 404
+        targets = set(sc['lights']) if sc else set()
+        for run in sc['patterns'] if sc else []:
+            targets.update(run['lights'])
+        affected = set(d['mac'] for d in owned) | targets
+        skipped = []
+        if active:
+            if not owned:
+                changed = apply_scene(sc)
+                affected.update(changed)
+                skipped = sorted(targets - set(changed))
+                if not changed:
+                    return {'ok': False, 'error': 'No available lights for this scene'}, 409
+            else:
+                # Another browser may already have activated it. Don't restart
+                # patterns or replace their original restore points.
+                skipped = sorted(d['mac'] for d in owned if not is_online(d))
+        else:
+            for d in owned:
+                if not is_online(d):
+                    skipped.append(d['mac'])
+                    continue
+                restore_scene(d)
+        still_active = any(d.get('scene_id') == scene_id and d.get('scene_before') is not None
+                           for d in devices.values())
+        return {'ok': True, 'active': still_active, 'skipped': skipped,
+                'lights': light_views(sorted(affected))}, 200
 
 
 # ---- Schedules: run by a background thread, so they work with the browser closed ----
@@ -1363,6 +1404,11 @@ class Handler(BaseHTTPRequestHandler):
                 s['manual_runs'] = o.get('manual_runs', 0)
             save()
             return self.send_json({'ok': True})
+        if len(parts) == 4 and parts[1] == 'scene' and parts[3] == 'toggle' and method == 'POST':
+            if not isinstance(b, dict) or not isinstance(b.get('active'), bool):
+                return self.send_json({'ok': False, 'error': 'Provide the desired scene state'}, 400)
+            result, status = set_scene_active(parts[2], b['active'])
+            return self.send_json(result, status)
         if len(parts) == 4 and parts[1] == 'scene' and parts[3] == 'apply' and method == 'POST':
             sc = next((s for s in db['scenes'] if s['id'] == parts[2]), None)
             if not sc:

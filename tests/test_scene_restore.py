@@ -71,3 +71,54 @@ class SceneRestoreTests(unittest.TestCase):
         self.app.pattern_step(self.b, self.b['fx_until'] + 1)
         self.assertFalse(self.b['on'])
         self.assertIsNone(self.app.view(self.b)['scene'])
+
+    def test_scene_favorite_round_trip_is_idempotent(self):
+        self.scene['patterns'] = [{'pattern': 'p', 'lights': ['b']}]
+        before_a = (self.a['h'], self.a['s'], self.a['b'], self.a['k'], self.a['on'])
+        before_b = (self.b['h'], self.b['s'], self.b['b'], self.b['k'], self.b['on'])
+        result, code = self.app.set_scene_active('s', True)
+        self.assertEqual(code, 200)
+        self.assertTrue(result['active'])
+        self.assertTrue(self.b['on'])
+        pat = self.b['pat']
+        self.assertEqual(self.app.set_scene_active('s', True)[1], 200)
+        self.assertIs(self.b['pat'], pat)
+        result, code = self.app.set_scene_active('s', False)
+        self.assertEqual(code, 200)
+        self.assertFalse(result['active'])
+        self.assertEqual(result['skipped'], [])
+        self.assertEqual((self.a['h'], self.a['s'], self.a['b'], self.a['k'], self.a['on']), before_a)
+        self.assertEqual((self.b['h'], self.b['s'], self.b['b'], self.b['k'], self.b['on']), before_b)
+        self.assertFalse(self.app.set_scene_active('s', False)[0]['active'])
+
+    def test_scene_favorite_does_not_overwrite_manual_adjustments(self):
+        self.scene['patterns'] = [{'pattern': 'p', 'lights': ['b']}]
+        self.app.set_scene_active('s', True)
+        self.app.set_light(self.a, {'b': 80})
+        self.app.set_scene_active('s', False)
+        self.assertEqual(self.app.view(self.a)['b'], 80)
+        self.assertFalse(self.b['on'])
+
+    def test_scene_favorite_offline_restore_can_be_retried(self):
+        self.scene['lights']['b'] = dict(self.scene['lights']['a'])
+        self.app.set_scene_active('s', True)
+        self.b['seen'] = 0
+        result, code = self.app.set_scene_active('s', False)
+        self.assertEqual(code, 200)
+        self.assertTrue(result['active'])
+        self.assertEqual(result['skipped'], ['b'])
+        self.assertIsNotNone(self.app.view(self.b)['scene'])
+        self.assertIsNone(self.app.view(self.a)['scene'])
+        self.b['seen'] = time.time()
+        self.assertFalse(self.app.set_scene_active('s', False)[0]['active'])
+        self.assertFalse(self.b['on'])
+
+    def test_scene_favorite_does_not_restore_light_taken_by_another_scene(self):
+        self.scene['patterns'] = [{'pattern': 'p', 'lights': ['b']}]
+        self.app.set_scene_active('s', True)
+        other = {'id': 'other', 'name': 'Other', 'lights': {'a': dict(self.scene['lights']['a'], b=20)}, 'patterns': []}
+        self.app.apply_scene(other)
+        self.app.set_scene_active('s', False)
+        self.assertEqual(self.app.view(self.a)['scene']['id'], 'other')
+        self.assertEqual(self.app.view(self.a)['b'], 20)
+        self.assertFalse(self.b['on'])
