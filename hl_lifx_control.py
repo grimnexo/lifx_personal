@@ -79,6 +79,29 @@ def clean_patterns(lst):
     return out
 
 
+def preset_light_config(raw, members):
+    """Validate a preset draft against the group's current membership."""
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError('Select at least one group light')
+    allowed = set(members)
+    result = {}
+    for mac, c in raw.items():
+        if mac not in allowed:
+            raise ValueError('Group membership changed; reopen the preset editor')
+        if not isinstance(c, dict) or not isinstance(c.get('on'), bool):
+            raise ValueError('Invalid light power setting')
+        values = {}
+        for key, lo, hi in (('h', 0, 360), ('s', 0, 100), ('b', 0, 100), ('k', 1500, 9000)):
+            value = c.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not lo <= value <= hi:
+                raise ValueError(f'Invalid light {key} setting')
+            values[key] = value
+        label = c.get('label')
+        result[mac] = {'label': label[:80] if isinstance(label, str) and label.strip() else mac,
+                       'on': c['on'], **values}
+    return result
+
+
 def clean_scenes(lst):
     out = []
     for s in lst if isinstance(lst, list) else []:
@@ -893,6 +916,59 @@ class Handler(BaseHTTPRequestHandler):
                 store.update_managed_user(target, revoke=revoke)
             return self.send_json({'ok': True, 'user': public_user(target)}, 201 if creating else 200)
 
+    def save_group_preset(self, group_id, preset_id, b):
+        # Update only this preset, not a stale browser's entire group list.
+        with store.lock:
+            group = next((g for g in db['groups'] if g['id'] == group_id), None)
+            if group is None:
+                return self.send_json({'ok': False, 'error': 'Group not found'}, 404)
+            name = b.get('name')
+            hidden = b.get('hidden', False)
+            creating = b.get('create', False)
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+                return self.send_json({'ok': False, 'error': 'Preset name must be 1 to 80 characters'}, 400)
+            if not isinstance(hidden, bool) or not isinstance(creating, bool) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', preset_id):
+                return self.send_json({'ok': False, 'error': 'Invalid preset options'}, 400)
+            try:
+                lights = preset_light_config(b.get('lights'), group['members'])
+            except ValueError as exc:
+                return self.send_json({'ok': False, 'error': str(exc)}, 400)
+            presets = group.get('presets', [])
+            existing = next((p for p in presets if p['id'] == preset_id), None)
+            if not existing and not creating:
+                return self.send_json({'ok': False, 'error': 'Preset no longer exists'}, 404)
+            item = {**(existing or {}), 'id': preset_id, 'name': name.strip(), 'lights': lights, 'hidden': hidden}
+            if existing and creating:
+                if all(existing.get(k) == item[k] for k in ('name', 'lights', 'hidden')):
+                    return self.send_json({'ok': True, 'group': group})
+                return self.send_json({'ok': False, 'error': 'Preset ID already exists; reopen the editor'}, 409)
+            updated = {**group, 'presets': [item if p['id'] == preset_id else p for p in presets] if existing else [*presets, item]}
+            groups = [updated if g['id'] == group_id else g for g in db['groups']]
+            store.save_data({'groups': groups})
+            db['groups'] = groups
+            return self.send_json({'ok': True, 'group': updated})
+
+    def preview_group_preset(self, group_id, b):
+        group = next((g for g in db['groups'] if g['id'] == group_id), None)
+        if group is None:
+            return self.send_json({'ok': False, 'error': 'Group not found'}, 404)
+        try:
+            lights = preset_light_config(b.get('lights'), group['members'])
+        except ValueError as exc:
+            return self.send_json({'ok': False, 'error': str(exc)}, 400)
+        before, skipped = {}, []
+        with lock:
+            for mac, c in lights.items():
+                d = devices.get(mac)
+                # Avoid interrupting effects/patterns that a static snapshot cannot restore.
+                if not d or not is_online(d) or d.get('fx_until', 0) > time.time():
+                    skipped.append(mac)
+                    continue
+                before[mac] = {k: v for k, v in view(d).items() if k in ('label', 'on', 'h', 's', 'b', 'k')}
+                set_light(d, dict({k: c[k] for k in ('h', 's', 'b', 'k')}, power=c['on']), 300)
+        # Preview sends LAN commands but never writes group/preset data.
+        return self.send_json({'ok': True, 'before': before, 'skipped': skipped})
+
     def read_body(self):
         try:
             n = int(self.headers.get('Content-Length') or 0)
@@ -984,6 +1060,10 @@ class Handler(BaseHTTPRequestHandler):
                     macs = list(devices)
             apply([str(m) for m in macs], b)
             return self.send_json({'ok': True})
+        if len(parts) == 5 and parts[1] == 'group' and parts[3] == 'presets' and method == 'PUT':
+            return self.save_group_preset(parts[2], parts[4], b)
+        if len(parts) == 4 and parts[1] == 'group' and parts[3] == 'preset-preview' and method == 'POST':
+            return self.preview_group_preset(parts[2], b)
         if len(parts) == 3 and parts[1] == 'group':
             g = next((g for g in db['groups'] if g['id'] == parts[2]), None)
             if g:
@@ -1061,8 +1141,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'ok': True})
         if path == '/api/groups' and method == 'PUT':
             groups = b.get('groups')
-            db['groups'] = groups if isinstance(groups, list) else []
-            save()
+            with store.lock:
+                groups = groups if isinstance(groups, list) else []
+                store.save_data({'groups': groups})
+                db['groups'] = groups
             return self.send_json({'ok': True})
         if path == '/api/settings' and method == 'PUT':
             s = db['settings']

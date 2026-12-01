@@ -61,6 +61,7 @@ export interface AppCtx {
   startPattern(macs: string[], p: Pattern): void;
   stopLights(macs: string[]): void;
   applyPreset(g: Group, p: Preset): void;
+  savePreset(groupId: string, preset: Preset, create: boolean): Promise<ApiResult>;
   recallScene(scene: Scene): void;
   captureScene(name: string): void;
   updateScenes(scenes: Scene[]): void;
@@ -310,6 +311,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  async function savePreset(groupId: string, preset: Preset, create: boolean): Promise<ApiResult> {
+    const r = await api<{ group: Group }>('group/' + groupId + '/presets/' + preset.id, 'PUT', { ...preset, create });
+    if (r.ok && r.group) {
+      const group = r.group;
+      markSave();
+      dataRef.current = { ...dataRef.current, groups: dataRef.current.groups.map((g) => g.id === groupId ? group : g) };
+      setData((d) => ({ ...d, groups: d.groups.map((g) => g.id === groupId ? group : g) }));
+    }
+    return r;
+  }
+
   function updateGroups(fn: (gs: Group[]) => Group[]) {
     const groups = fn(dataRef.current.groups);
     dataRef.current = { ...dataRef.current, groups };
@@ -449,6 +461,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startPattern,
     stopLights,
     applyPreset,
+    savePreset,
     recallScene,
     captureScene,
     updateScenes,

@@ -56,12 +56,14 @@ export function Modal({
   open,
   onClose,
   labelledBy,
+  onCancel,
   className = '',
   children,
 }: {
   open: boolean;
   onClose: () => void;
   labelledBy?: string;
+  onCancel?: () => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -76,6 +78,7 @@ export function Modal({
     <dialog
       ref={ref}
       onClose={onClose}
+      onCancel={onCancel ? (e) => { e.preventDefault(); onCancel(); } : undefined}
       aria-labelledby={labelledBy}
       className={`m-auto max-h-[90vh] w-[min(620px,94vw)] overflow-y-auto rounded-2xl border border-line bg-card p-[22px] text-ink backdrop:bg-black/50 ${className}`}
     >
