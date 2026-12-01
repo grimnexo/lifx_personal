@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 SCRIPT_SUFFIXES = {".sh", ".bash", ".zsh", ".py", ".yaml", ".yml", ".toml"}
-CONFIG_FILENAMES = {"Dockerfile", ".dockerignore", ".gitattributes", ".editorconfig"}
+CONFIG_FILENAMES = {".gitattributes", ".editorconfig"}
 
 
 def tracked_linux_files(root: Path):
@@ -55,11 +55,10 @@ class LineEndingTests(unittest.TestCase):
             discovered = [path.relative_to(root) for path in tracked_linux_files(root)]
             self.assertEqual(discovered, [Path("tracked.py")])
 
-    def test_git_enforces_lf_for_installer_and_docker_files(self):
+    def test_git_enforces_lf_for_installer_files(self):
         if not (ROOT / ".git").exists() or not shutil.which("git"):
             self.skipTest("Git checkout unavailable")
-        for path in ("manage.sh", "scripts/bootstrap_user.py", "Dockerfile",
-                     "compose.yaml", ".github/workflows/installer-ci.yml"):
+        for path in ("manage.sh", "scripts/bootstrap_user.py", ".github/workflows/installer-ci.yml"):
             with self.subTest(path=path):
                 result = subprocess.run(
                     ["git", "-C", str(ROOT), "check-attr", "eol", "--", path],

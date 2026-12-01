@@ -20,7 +20,7 @@ Current build: **1.1.0** (see `VERSION` at the top of `hl_lifx_control.py`). The
 | `CHANGELOG.md` | What changed in each release, and which files were updated |
 | `LICENSE` | MIT license |
 | `.gitignore` | Keeps `lifx.db` and `config.json` (your location, IPs, groups, schedules, accounts) out of git |
-| `lifx.db` | SQLite database created on first start: settings, groups, rooms, scenes, favorites, schedules, user accounts (passwords and PINs stored as salted hashes) and login sessions (stored as hashes). Back it up while the service is stopped; don't share it |
+| `lifx.db` | SQLite database created on first start: settings, groups, scenes, favorites, schedules, user accounts (passwords and PINs stored as salted hashes) and login sessions (stored as hashes). Back it up while the service is stopped; don't share it |
 | `lifx_db.py` | Storage module used by `hl_lifx_control.py` |
 
 On first start (including installer account bootstrap), an existing upstream 2.x `.config/` directory or older `config.json`/`data.json` is imported into an empty `lifx.db`. Keep these files in the same data directory as the database, before running the installer. Source files are retained. An existing SQLite database is never overwritten. Back up the original configuration and database before switching versions. SQLite remains the authoritative store for settings, accounts and routines.
@@ -29,7 +29,7 @@ On first start (including installer account bootstrap), an existing upstream 2.x
 
 ## Installer and service management
 
-The Linux interactive installer supports **native Python directory installs** or **Docker Compose with published HTTP ports (bridge default, host optional)**, with the same persistent SQLite database in both modes. Run `chmod +x manage.sh && ./manage.sh` from the repository root. See [INSTALL.md](INSTALL.md) for setup, updates, backups, and troubleshooting.
+The Linux interactive installer supports **native Python directory installs** with a persistent SQLite database. Run `chmod +x manage.sh && ./manage.sh` from the repository root. See [INSTALL.md](INSTALL.md) for setup, updates, backups, and troubleshooting.
 
 ## Running
 
@@ -54,15 +54,15 @@ npm run dev
 
 The Vite dev server (usually `http://localhost:5173`) proxies `/api` to `http://localhost:8080`, so keep `hl_lifx_control.py` running alongside it. `npm run lint` checks the code and `npm run build` type-checks and builds the production bundle.
 
-The web app has a sign-in page, a navigation bar, and these pages: Lights (the dashboard), Devices (a table of bulbs with status, address, and rename), and Profile (display name, theme and accent color, password, and PIN sign-in).
+The web app has a dashboard (tap the app title), Lights, Groups, Schedules, Scenes, Devices, Profile, Settings, and administrator-only User Management. Global All On/Off is available on every signed-in page. On mobile the bottom tabs are Lights, Groups, Schedules, and More.
 
 ## Accounts and sign-in
 
-Use `./manage.sh install` to create the initial administrator account with a password you choose. There is no automatic development account. Each user can sign in with their password or, once set, a 4 to 8 digit PIN. Five failed attempts lock that username for one minute.
+Use `./manage.sh install` to create the initial administrator account with a password you choose. Wrapper-managed installs never create a default development account. Existing installations automatically promote the first account to administrator. Create or manage additional accounts under User Management. Each user can sign in with their password or, once set, a 4 to 8 digit PIN. Five failed attempts lock that username for one minute.
 
-Sessions are stored as token hashes in SQLite and survive service restarts until expiration or logout. This is a simple local login, not a full authentication system. Only use it on your own network.
+Sessions are stored as token hashes in SQLite and survive service restarts and browser closures. The HttpOnly session cookie lasts one year and is renewed while the app is in use. Logout, credential resets and administrator revocation invalidate sessions. This is a simple local login, not a full authentication system. Only use it on your own network.
 
-The machine must be on the same network (same subnet or VLAN) as the lights. Allow inbound UDP through the firewall (the lights reply to the service's UDP socket). Docker or WSL need host/bridged networking for broadcast discovery to work.
+The machine must be on the same network (same subnet or VLAN) as the lights. Allow inbound UDP through the firewall (the lights reply to the service's UDP socket). WSL needs working LAN connectivity for broadcast discovery.
 
 Every `/api` call except sign-in requires a session cookie. Do not expose the port to the internet.
 
@@ -381,7 +381,11 @@ curl -X PUT localhost:8080/api/settings -H 'Content-Type: application/json' -d '
 
 ### `POST /api/auth/login`: sign in
 
-Send `{"username": "test", "password": "test"}` or `{"username": "test", "pin": "1234"}`. The reply sets a `lifx_session` cookie. `GET /api/auth/me` returns the signed-in user, and `POST /api/auth/logout` ends the session.
+Send your account username and password or PIN. The reply sets a `lifx_session` cookie. `GET /api/auth/me` returns the signed-in user, and `POST /api/auth/logout` ends the session.
+
+### Administrator account management
+
+`GET /api/admin/users` lists accounts, `POST /api/admin/users` creates an account, `PUT /api/admin/users/{id}` updates another account, and `POST /api/admin/users/{id}/delete` or `/revoke` deletes the account or revokes sessions. These endpoints require administrator authorization and never return password or PIN hashes.
 
 ### `PUT /api/account`: update the signed-in user
 

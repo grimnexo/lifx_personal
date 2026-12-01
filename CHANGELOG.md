@@ -4,7 +4,16 @@ Each release lists what changed and which files were updated. Newest first.
 
 Versions use `MAJOR.MINOR.PATCH`: MAJOR for changes that break `config.json` or the API, MINOR for new features, PATCH for fixes. The version is set in `hl_lifx_control.py` (`VERSION`) and shown in Settings.
 
-## Unreleased — upstream 2.0.1 integration
+## Unreleased — household usability and native-only deployment
+
+- Administrator account management, role migration, account preferences, password/PIN resets and session revocation.
+- Renewable one-year HttpOnly sessions for trusted household devices.
+- Convert Rooms to Groups and remap favorites; preserve existing groups, presets, and schedules.
+- Global All On/Off, compact Lights page, primary Groups navigation, dedicated secondary Scenes page, and persistent individual color highlights.
+- Remove per-card fades in favor of global defaults; keep scheduled overrides.
+- Remove container deployment, associated tests and CI checks; native installation remains supported.
+
+## Previous unreleased — upstream 2.0.1 integration
 
 ### React feature parity
 - Routine editor with additional steps, fade overrides, running progress and Stop controls; server time and per-browser 12/24-hour display.

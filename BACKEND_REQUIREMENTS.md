@@ -31,16 +31,12 @@ Stored in one JSON document today (`config.json`). A production backend should m
 ### Groups
 - `id`, `name`, `members` (MAC list). Group membership must reference known lights.
 
-### Rooms
-- `id`, `name`, `lights` (MAC list).
-- **Invariant:** a light belongs to at most one room. The current server enforces this on write and drops duplicates.
-
 ### Scenes
 - `id`, `name`, `lights` map keyed by MAC, each entry holding `on`, `h`, `s`, `b`, `k`.
 - Recall applies only to lights present in the scene. Missing or offline lights are reported, not silently skipped (see section 5).
 
 ### Favorites
-- `type` in `light | group | room | scene`, `id` string.
+- `type` in `light | group | scene`, `id` string.
 - Favorites referencing deleted entities should be pruned, or flagged as stale.
 
 ### Schedules
@@ -62,11 +58,11 @@ Stored in one JSON document today (`config.json`). A production backend should m
 
 Required for production:
 
-- **Session transport:** HttpOnly, Secure, SameSite cookie. The current bearer-token workaround (token returned in JSON and kept in `sessionStorage`) exposes the token to any script on the page and must not ship. Remove it once cookie delivery is reliable in the target environments.
+- **Session transport:** HttpOnly, SameSite=Strict persistent cookie; one-year sliding expiry. Secure cookies require HTTPS, which is not the default on the trusted HTTP LAN. The web UI does not store bearer tokens.
 - **CSRF protection** for state-changing requests when cookies are used.
 - **Password policy:** minimum length, rate limiting and lockout on login and PIN attempts. PINs need their own stricter limit because they are short.
 - **Account management:** change password (requires current password), change PIN, sign out other sessions.
-- **Authorization:** all `/api/*` routes except auth require a valid session. Any write to shared config is restricted to authenticated users. Consider roles (admin vs. member) if multiple people share the system.
+- **Authorization:** all `/api/*` routes except auth require a valid session. Any write to shared config is restricted to authenticated users. Administrator-only account-management routes enforce persistent admin/member roles.
 - **Input validation** on all write endpoints: type checks, size limits, and allowed-value lists.
 - **TLS** termination at the reverse proxy or server.
 - **Audit log** of sign-ins, failed attempts, and config changes.
@@ -87,7 +83,7 @@ All paths are under `/api`. Responses are JSON with `ok` and, on error, `error`.
 ### State and live updates
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/state` | Full snapshot: lights, groups, rooms, scenes, favorites, schedules (with `next`), settings, `sun` (today's sunrise/sunset), version, diagnostics. |
+| GET | `/state` | Full snapshot: lights, groups, scenes, favorites, schedules (with `next`), settings, `sun` (today's sunrise/sunset), version, diagnostics. |
 | GET | `/events` | Server-Sent Events stream of light snapshots, with keep-alive comments. Authenticated. |
 
 ### Lights and control
@@ -99,11 +95,9 @@ All paths are under `/api`. Responses are JSON with `ok` and, on error, `error`.
 | POST | `/group/{id}` | Apply a change to a group. |
 | POST | `/effect/{target}` | Start breathe, pulse, strobe, or flicker, or stop. Target is `all`, a group ID, or a MAC. |
 
-### Rooms, scenes, favorites, groups
+### Scenes, favorites, groups
 | Method | Path | Purpose |
 |---|---|---|
-| PUT | `/rooms` | Replace room list (server enforces single-room membership). |
-| POST | `/room/{id}` | Power on or off all lights in a room. |
 | PUT | `/scenes` | Replace scene list (validate per-light fields). |
 | POST | `/scene/{id}/apply` | Recall a scene. Returns per-light results. |
 | PUT | `/favorites` | Replace favorites list. |
@@ -121,7 +115,7 @@ All paths are under `/api`. Responses are JSON with `ok` and, on error, `error`.
 | PUT | `/settings` | Partial update of settings with validation. |
 | POST | `/discover` | **Not implemented.** Proposed: trigger an immediate scan. Discovery currently runs continuously. |
 
-Recommended change: replace the many `PUT` list endpoints with resource-level operations (`POST /rooms`, `PATCH /rooms/{id}`, `DELETE /rooms/{id}`). This avoids last-write-wins conflicts when two browsers edit at once.
+Recommended change: replace the many `PUT` list endpoints with resource-level operations (`POST /groups`, `PATCH /groups/{id}`, `DELETE /groups/{id}`). This avoids last-write-wins conflicts when two browsers edit at once.
 
 ## 5. Behavior Requirements
 
@@ -129,7 +123,7 @@ Recommended change: replace the many `PUT` list endpoints with resource-level op
 - **Errors per device:** a send that fails for one bulb must not block others. Surface a per-device error state, with the first error logged and repeats suppressed.
 - **Diagnostics:** report the local interface IP used for broadcasts, reply counts, and whether the network is blocking UDP. The frontend displays this when no lights are found.
 - **Scene recall:** return a per-light result (`applied`, `offline`, `missing`) so the UI can report partial failures.
-- **Room and group power:** apply concurrently, with a timeout per device.
+- **Group power:** apply concurrently, with a timeout per device.
 - **Schedules:**
   - Evaluate in the server's timezone, and expose the timezone in `/state`. The UI currently notes that schedules use local server time.
   - Sunrise/sunset is computed from `lat`/`lon`. Missing coordinates must disable sun-based triggers and say so in the response.
@@ -149,7 +143,7 @@ Recommended change: replace the many `PUT` list endpoints with resource-level op
 
 ## 7. Testing Requirements
 
-- Unit tests for: PIN/password hashing, sanitizers (rooms, scenes, favorites, schedules), sunrise/sunset calculation with known coordinates, and schedule next-fire computation across DST changes.
+- Unit tests for: PIN/password hashing, sanitizers (scenes, favorites, schedules), sunrise/sunset calculation with known coordinates, and schedule next-fire computation across DST changes.
 - API tests for auth (including lockout and session invalidation), authorization on every write route, and validation errors.
 - A fake LIFX device or simulator for CI, so the UDP path can be tested without real bulbs.
 - A manual test checklist for real bulbs on a LAN: discovery, control, offline detection, scenes, and schedules.

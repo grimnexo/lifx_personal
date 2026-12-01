@@ -56,7 +56,6 @@ export function ScenesMenu() {
             <div key={s.id} className="flex items-center gap-1">
               <button
                 type="button"
-                role="menuitem"
                 className={`${row} flex-1`}
                 onClick={() => {
                   recallScene(s);
@@ -173,7 +172,6 @@ export function ScenesMenu() {
             <>
               <button
                 type="button"
-                role="menuitem"
                 className={row}
                 onClick={() => {
                   setEditor({ scene: null });
@@ -183,7 +181,6 @@ export function ScenesMenu() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 className={row}
                 disabled={onlineCount === 0}
                 onClick={() => setNaming(true)}
@@ -192,7 +189,6 @@ export function ScenesMenu() {
               </button>
               <button
                 type="button"
-                role="menuitem"
                 className={row}
                 onClick={() => {
                   setPatternsOpen(true);
