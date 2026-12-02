@@ -15,7 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-VERSION = '1.1.0'
+VERSION = '1.1.1'
 DEFAULT_URL = 'http://localhost:8080/api/v1'
 
 RESOURCES = ('lights', 'groups', 'scenes', 'patterns', 'global-presets', 'schedules')
@@ -237,8 +237,44 @@ def number(lo, hi):
     return convert
 
 
+class CliArgumentParser(argparse.ArgumentParser):
+    """Normalize and validate light selections before touching credentials or the API."""
+    def parse_args(self, args=None, namespace=None):
+        result = super().parse_args(args, namespace)
+        if result.command == 'pattern':
+            if result.target and result.pattern_name:
+                self.error('pattern: specify the pattern once, either positionally or with --pattern')
+            result.target = result.target or result.pattern_name
+            if not result.target:
+                self.error('pattern: specify a pattern before --lights, or use --pattern NAME; '
+                           'example: lifx pattern Brimstone --light LIGHT_ID')
+            if not result.selected_lights:
+                self.error('pattern: select at least one light with --light or --lights')
+            result.lights = result.selected_lights
+        elif result.command == 'stop':
+            result.lights = (result.lights or []) + (result.selected_lights or [])
+            if not result.lights:
+                self.error('stop: select at least one light; example: lifx stop --light LIGHT_ID')
+        return result
+
+
+def add_examples(command, examples, note=None):
+    command.formatter_class = argparse.RawDescriptionHelpFormatter
+    command.epilog = 'Examples:\n  ' + '\n  '.join(examples)
+    if note:
+        command.epilog += '\n\n' + note
+    return command
+
+
+def add_light_options(command):
+    command.add_argument('--light', dest='selected_lights', action='append', metavar='LIGHT',
+                         help='One light name or ID; repeat for multiple lights')
+    command.add_argument('--lights', dest='selected_lights', action='extend', nargs='+', metavar='LIGHT',
+                         help='One or more light names or IDs; consumes values until the next option')
+
+
 def parser():
-    root = argparse.ArgumentParser(prog='lifx', description=__doc__,
+    root = CliArgumentParser(prog='lifx', description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog='Examples:\n  lifx config setup\n  lifx check\n  lifx list lights --online true\n  lifx --dry-run set light "Desk Lamp" --brightness 25\n\nUse lifx help COMMAND or lifx COMMAND --help for more details. Global options go before the command.')
     root.add_argument('--version', action='version', version='LIFX Personal CLI ' + VERSION)
@@ -255,14 +291,22 @@ def parser():
     setup = conf.add_parser('setup', help='Prompt for a server URL and token; verify and save privately')
     setup.add_argument('--if-needed', action='store_true', help='Keep an existing configuration')
     setup.add_argument('--skip-check', action='store_true', help='Save without verifying (offline or control-only tokens)')
-    conf.add_parser('status', help='Show effective URL and token source; never print the token')
-    conf.add_parser('verify', help='Verify credentials with a read-only capabilities request')
-    conf.add_parser('clear', help='Remove stored credentials (does not revoke the server token)')
+    add_examples(setup, ['lifx config setup', 'lifx --url http://192.168.1.100:8080 config setup',
+                         'lifx config setup --skip-check'],
+                 'Setup verifies the read scope unless --skip-check is selected. Existing credentials are replaced only after successful setup.')
+    add_examples(config, ['lifx config setup', 'lifx config status', 'lifx config verify', 'lifx config clear'])
+    add_examples(conf.add_parser('status', help='Show effective URL and token source; never print the token'),
+                 ['lifx config status'])
+    add_examples(conf.add_parser('verify', help='Verify credentials with a read-only capabilities request'),
+                 ['lifx config verify'], 'Requires the read scope.')
+    add_examples(conf.add_parser('clear', help='Remove stored credentials (does not revoke the server token)'),
+                 ['lifx config clear'], 'Revoke the token in User Management to invalidate it on the server.')
     sub.add_parser('examples', help='Print common usage examples')
     for name, help_text in (
         ('check', 'Read-only API smoke test'), ('capabilities', 'Inspect token scopes'),
         ('state', 'Get complete lighting state'), ('openapi', 'Get the OpenAPI document')):
-        sub.add_parser(name, help=help_text)
+        add_examples(sub.add_parser(name, help=help_text), ['lifx ' + name],
+                     'Requires the read scope. Does not change lighting.')
     listing = sub.add_parser('list', help='List available resources')
     listing.add_argument('resource', choices=RESOURCES)
     listing.add_argument('--search', metavar='TEXT', help='Filter names or labels (case-insensitive substring)')
@@ -270,8 +314,16 @@ def parser():
     get = sub.add_parser('get', help='Inspect an individual resource')
     get.add_argument('resource', choices=RESOURCES)
     get.add_argument('target', help='Exact resource ID or unique display name')
+    add_examples(listing, ['lifx list lights', 'lifx list lights --online true',
+                           'lifx list lights --search desk', 'lifx list patterns',
+                           'lifx --json list scenes'], 'Requires the read scope. --json is a global option.')
+    add_examples(get, ['lifx get lights "Desk Lamp"', 'lifx get patterns Brimstone',
+                       'lifx --ids get lights LIGHT_ID'], 'Requires the read scope.')
 
     set_root = sub.add_parser('set', help='Change light settings')
+    add_examples(set_root, ['lifx set light "Desk Lamp" --brightness 50',
+                            'lifx set group "Basement" --power on',
+                            'lifx --dry-run set all --power off'])
     target = set_root.add_subparsers(dest='kind', required=True)
     for kind in ('light', 'group', 'all'):
         p = target.add_parser(kind)
@@ -285,17 +337,53 @@ def parser():
         p.add_argument('--brightness', type=number(0, 100), dest='b', metavar='PERCENT', help='Brightness: 0 to 100')
         p.add_argument('--kelvin', type=number(1500, 9000), dest='k', metavar='K', help='White color temperature: 1500 to 9000 K')
         p.add_argument('--transition', type=number(0, 7200), metavar='SECONDS', help='Fade duration: 0 to 7200 seconds')
+        if kind == 'all':
+            add_examples(p, ['lifx --dry-run set all --power off',
+                             'lifx set all --power off --yes'], 'Requires all:control. Live whole-house changes require --yes.')
+        else:
+            subject = '"Desk Lamp"' if kind == 'light' else '"Basement"'
+            prefix = 'lifx set ' + kind + ' ' + subject
+            add_examples(p, [prefix + ' --power on',
+                             prefix + ' --brightness 50 --transition 2',
+                             prefix + ' --hue 275 --saturation 90 --brightness 40',
+                             prefix + ' --saturation 0 --kelvin 2700',
+                             'lifx --dry-run set ' + kind + ' ' + subject + ' --power off'],
+                         'Requires ' + kind + 's:control. Name lookup requires read; use global --ids for literal IDs.')
 
     scene = sub.add_parser('scene', help='Apply a saved scene')
-    scene.add_argument('target')
-    pattern = sub.add_parser('pattern', help='Start a saved pattern on selected lights')
-    pattern.add_argument('target')
-    pattern.add_argument('--lights', nargs='+', required=True, help='One or more light names or IDs')
-    stop = sub.add_parser('stop', help='Stop effects on selected lights')
-    stop.add_argument('lights', nargs='+')
+    scene.add_argument('target', metavar='SCENE', help='Scene name or ID')
+    add_examples(scene, ['lifx list scenes', 'lifx scene "Evening"',
+                         'lifx --dry-run scene "Evening"'], 'Requires scenes:control; name lookup requires read.')
+    pattern = sub.add_parser('pattern', help='Start a saved pattern on selected lights',
+                             usage='lifx pattern PATTERN (--light LIGHT | --lights LIGHT [LIGHT ...]) [options]')
+    pattern.add_argument('target', nargs='?', metavar='PATTERN', help='Pattern name or ID (put before --lights)')
+    pattern.add_argument('--pattern', dest='pattern_name', metavar='PATTERN', help='Explicit pattern name or ID; alternative to the positional pattern')
+    add_light_options(pattern)
+    add_examples(pattern, ['lifx list patterns',
+                           'lifx pattern Brimstone --light LIGHT_ID',
+                           'lifx pattern --light LIGHT_ID Brimstone',
+                           'lifx pattern Brimstone --lights "Desk Lamp" "Floor Lamp"',
+                           'lifx pattern --lights LIGHT_ID1 LIGHT_ID2 --pattern Brimstone',
+                           'lifx pattern Brimstone --light "Desk Lamp" --light "Floor Lamp"',
+                           'lifx --dry-run pattern Brimstone --light LIGHT_ID'],
+                 'Requires patterns:control; name lookup requires read. Targets must be online and powered on. '
+                 'With --lights, put the positional pattern first or use --pattern NAME to avoid ambiguity. '
+                 'Use lifx stop --light LIGHT_ID to stop an effect.')
+    stop = sub.add_parser('stop', help='Stop effects on selected lights',
+                          usage='lifx stop [LIGHT ...] [--light LIGHT] [--lights LIGHT [LIGHT ...]]')
+    stop.add_argument('lights', nargs='*', metavar='LIGHT', help='One or more light names or IDs (positional form)')
+    add_light_options(stop)
+    add_examples(stop, ['lifx stop LIGHT_ID', 'lifx stop --light LIGHT_ID',
+                        'lifx stop --lights "Desk Lamp" "Floor Lamp"',
+                        'lifx stop --light LIGHT_ID1 --light LIGHT_ID2',
+                        'lifx --dry-run stop --light LIGHT_ID'],
+                 'Requires patterns:control; name lookup requires read. Select at least one light.')
     preset = sub.add_parser('preset', help='Apply a global preset to an individual light')
-    preset.add_argument('target')
+    preset.add_argument('target', metavar='PRESET', help='Global preset name or ID')
     preset.add_argument('--light', required=True, help='Light name or ID')
+    add_examples(preset, ['lifx list global-presets', 'lifx preset "Warm White" --light "Desk Lamp"',
+                          'lifx --dry-run preset "Warm White" --light "Desk Lamp"'],
+                 'Requires presets:apply; name lookup requires read.')
     return root
 
 
@@ -320,6 +408,9 @@ def print_list(resource, items):
 def execute(args, client):
     def resolve(resource, value):
         return client.resolve(resource, value, args.ids)
+
+    def resolve_lights(values):
+        return list(dict.fromkeys(resolve('lights', value) for value in values))
 
     def mutate(route, body=None):
         if args.dry_run:
@@ -365,9 +456,9 @@ def execute(args, client):
         mutate('scene/' + resolve('scenes', args.target) + '/apply')
     elif command == 'pattern':
         mutate('pattern/' + resolve('patterns', args.target) + '/apply',
-               {'lights': [resolve('lights', value) for value in args.lights]})
+               {'lights': resolve_lights(args.lights)})
     elif command == 'stop':
-        mutate('stop-lights', {'lights': [resolve('lights', value) for value in args.lights]})
+        mutate('stop-lights', {'lights': resolve_lights(args.lights)})
     elif command == 'preset':
         mutate('light/' + resolve('lights', args.light) + '/global-preset/' +
                resolve('global-presets', args.target))
@@ -385,8 +476,12 @@ Control (replace names with ones from your installation):
   lifx set light "Desk Lamp" --power on --hue 275 --saturation 90 --brightness 50 --transition 2
   lifx set group "Basement" --power on --saturation 0 --kelvin 2700 --brightness 60
   lifx scene "Evening"
+  lifx pattern "Aurora" --light "Desk Lamp"
+  lifx pattern --light "Desk Lamp" "Aurora"
   lifx pattern "Aurora" --lights "Desk Lamp" "Floor Lamp"
-  lifx stop "Desk Lamp" "Floor Lamp"
+  lifx pattern --lights "Desk Lamp" "Floor Lamp" --pattern "Aurora"
+  lifx stop --light "Desk Lamp"
+  lifx stop --lights "Desk Lamp" "Floor Lamp"
   lifx preset "Warm White" --light "Desk Lamp"
   lifx --ids set light LIGHT_ID --power on
   lifx set all --power off --yes
