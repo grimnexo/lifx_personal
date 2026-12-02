@@ -5,53 +5,20 @@ import getpass
 import json
 import math
 import os
-import re
 import sys
 import stat
 import tempfile
 import warnings
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from lifx_api_client import (ApiError as CliError, Client, DEFAULT_URL, RESOURCES,
+                             normalize_url, validate_token, get_resource, plan_set,
+                             plan_scene, plan_pattern, plan_stop, plan_preset)
 
-VERSION = '1.1.1'
-DEFAULT_URL = 'http://localhost:8080/api/v1'
-
-RESOURCES = ('lights', 'groups', 'scenes', 'patterns', 'global-presets', 'schedules')
-
-
-class CliError(Exception):
-    pass
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # Do not send service credentials to redirected destinations.
-        return None
-
-
-def normalize_url(value):
-    parts = urlsplit(value.strip())
-    if (parts.scheme not in ('http', 'https') or not parts.hostname or parts.username is not None
-            or parts.password is not None or parts.query or parts.fragment):
-        raise CliError('Use an HTTP(S) backend URL, e.g. http://localhost:8080/api/v1')
-    path = parts.path.rstrip('/') or '/api/v1'
-    if path != '/api/v1':
-        raise CliError('URL must be the backend address or its /api/v1 base')
-    return parts.scheme + '://' + parts.netloc + path
-
-
+VERSION = '1.2.0'
 def config_path():
     base = os.environ.get('XDG_CONFIG_HOME')
     root = Path(base) if base and Path(base).is_absolute() else Path.home() / '.config'
     return root / 'lifx-personal' / 'cli.json'
-
-
-def validate_token(token):
-    if not isinstance(token, str) or not token or not token.isascii() or any(c.isspace() for c in token):
-        raise CliError('Invalid or missing API token')
-    return token
 
 
 def load_config():
@@ -156,73 +123,6 @@ def configure(args):
         print('API authentication verified.')
     save_config(url, token)
     print('Saved credentials to ' + str(path))
-
-
-def safe_id(value):
-    if not re.fullmatch(r'[A-Za-z0-9_.-]+', value) or value in ('.', '..'):
-        raise CliError('Resource ID contains unsupported path characters')
-    return value
-
-
-class Client:
-    def __init__(self, url, token, timeout=10):
-        self.url = normalize_url(url)
-        self.token = token
-        self.timeout = timeout
-        # Direct LAN requests; do not forward credentials through ambient proxies.
-        self.opener = build_opener(ProxyHandler({}), NoRedirect())
-
-    def request(self, route, method='GET', body=None, params=None):
-        url = self.url + '/' + route.lstrip('/')
-        if params:
-            url += '?' + urlencode(params)
-        headers = {'Authorization': 'Bearer ' + self.token, 'Accept': 'application/json'}
-        data = None
-        if body is not None:
-            data = json.dumps(body, allow_nan=False).encode('utf-8')
-            headers['Content-Type'] = 'application/json'
-        req = Request(url, data=data, headers=headers, method=method)
-        try:
-            with self.opener.open(req, timeout=self.timeout) as response:
-                result = json.load(response)
-        except HTTPError as exc:
-            try:
-                with exc:
-                    detail = json.load(exc).get('error', 'Request failed')
-            except (ValueError, AttributeError, OSError):
-                detail = 'Request failed'
-            raise CliError('HTTP {}: {}'.format(exc.code, detail)) from None
-        except (URLError, OSError) as exc:
-            raise CliError('Could not reach {}: {}'.format(self.url, exc)) from None
-        except (ValueError, UnicodeError):
-            raise CliError('Server did not return valid JSON; check the backend URL') from None
-        if not isinstance(result, dict):
-            raise CliError('Unexpected response format')
-        if result.get('ok') is False:
-            raise CliError(str(result.get('error', 'Request failed')))
-        return result
-
-    def collection(self, resource, params=None):
-        result = self.request(resource, params=params)
-        items = result.get(resource.replace('-', '_'))
-        if not isinstance(items, list):
-            raise CliError('Missing resource collection: ' + resource)
-        return items
-
-    def resolve(self, resource, value, raw_id=False):
-        """Resolve an exact ID or a unique case-insensitive exact display name."""
-        if raw_id:
-            return safe_id(value)
-        items = self.collection(resource)
-        id_key = 'mac' if resource == 'lights' else 'id'
-        name_key = 'label' if resource == 'lights' else 'name'
-        matches = [x for x in items if x.get(id_key) == value]
-        if not matches:
-            matches = [x for x in items if str(x.get(name_key, '')).casefold() == value.casefold()]
-        if len(matches) != 1:
-            raise CliError(('Ambiguous' if matches else 'Unknown') + ' ' + resource + ': ' + value
-                           + '; use list to find the ID')
-        return safe_id(str(matches[0][id_key]))
 
 
 def number(lo, hi):
@@ -406,12 +306,6 @@ def print_list(resource, items):
 
 
 def execute(args, client):
-    def resolve(resource, value):
-        return client.resolve(resource, value, args.ids)
-
-    def resolve_lights(values):
-        return list(dict.fromkeys(resolve('lights', value) for value in values))
-
     def mutate(route, body=None):
         if args.dry_run:
             output({'dry_run': True, 'method': 'POST', 'path': '/api/v1/' + route, 'body': body})
@@ -437,31 +331,23 @@ def execute(args, client):
         else:
             print_list(args.resource, items)
     elif command == 'get':
-        output(client.request(args.resource + '/' + resolve(args.resource, args.target)))
+        output(get_resource(client, args.resource, args.target, args.ids))
     elif command == 'set':
         body = {key: getattr(args, key) for key in ('h', 's', 'b', 'k', 'transition')
                 if getattr(args, key) is not None}
         if args.power is not None:
             body['power'] = args.power == 'on'
-        if not set(body) - {'transition'}:
-            raise CliError('Provide at least one light setting other than transition')
-        if args.kind == 'all':
-            if not args.yes and not args.dry_run:
-                raise CliError('Use --yes to confirm changing every light')
-            route = 'all'
-        else:
-            route = args.kind + '/' + resolve(args.kind + 's', args.target)
-        mutate(route, body)
+        if args.kind == 'all' and not args.yes and not args.dry_run:
+            raise CliError('Use --yes to confirm changing every light')
+        mutate(*plan_set(client, args.kind, getattr(args, 'target', None), body, args.ids))
     elif command == 'scene':
-        mutate('scene/' + resolve('scenes', args.target) + '/apply')
+        mutate(*plan_scene(client, args.target, args.ids))
     elif command == 'pattern':
-        mutate('pattern/' + resolve('patterns', args.target) + '/apply',
-               {'lights': resolve_lights(args.lights)})
+        mutate(*plan_pattern(client, args.target, args.lights, args.ids))
     elif command == 'stop':
-        mutate('stop-lights', {'lights': resolve_lights(args.lights)})
+        mutate(*plan_stop(client, args.lights, args.ids))
     elif command == 'preset':
-        mutate('light/' + resolve('lights', args.light) + '/global-preset/' +
-               resolve('global-presets', args.target))
+        mutate(*plan_preset(client, args.target, args.light, args.ids))
 
 
 EXAMPLES = '''Discovery:
