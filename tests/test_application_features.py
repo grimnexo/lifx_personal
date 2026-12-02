@@ -1,7 +1,7 @@
-import os
 import unittest
-from unittest.mock import patch, Mock
-from lifx_external_api import allowed_command, configured_token, dispatch
+from unittest.mock import Mock
+from lifx_db import Store
+from lifx_external_api import allowed_command, dispatch
 from lifx_starters import STANDARD_PATTERNS, STANDARD_PRESETS, merge_starters
 
 
@@ -22,23 +22,36 @@ class ApplicationFeatureTests(unittest.TestCase):
 
     def test_external_api_is_opt_in_and_token_only(self):
         app = Mock()
-        app.db = {'settings': {'external_api_enabled': False}}
+        app.store = Store(':memory:')
+        self.addCleanup(app.store.conn.close)
+        app.db = {'settings': {'external_api_enabled': False}, 'scenes': [{'id': 's1', 'name': 'Evening'}]}
+        account = app.store.create_service_account('Agent')
+        token = app.store.issue_service_token(account, 'Read only', ['read'], 90)
         handler = Mock()
-        handler.headers = {'Authorization': 'Bearer ' + 'x' * 32}
-        with patch.dict(os.environ, {'LIFX_API_TOKEN': 'x' * 32}):
-            dispatch(handler, ['api', 'v1', 'state'], 'GET', {}, app)
-            self.assertEqual(handler.send_json.call_args.args[1], 404)
-            app.db['settings']['external_api_enabled'] = True
-            handler.headers = {'Cookie': 'lifx_session=x'}
-            dispatch(handler, ['api', 'v1', 'state'], 'GET', {}, app)
-            self.assertEqual(handler.send_json.call_args.args[1], 401)
-            handler.headers = {'Authorization': 'Bearer ' + 'x' * 32}
-            dispatch(handler, ['api', 'v1', 'admin', 'users'], 'POST', {}, app)
-            self.assertEqual(handler.send_json.call_args.args[1], 404)
-            dispatch(handler, ['api', 'v1', 'all'], 'POST', {'b': 101}, app)
-            self.assertEqual(handler.send_json.call_args.args[1], 400)
-            app.apply.assert_not_called()
-        with patch.dict(os.environ, {'LIFX_API_TOKEN': 'short'}):
-            self.assertEqual(configured_token(), '')
-            dispatch(handler, ['api', 'v1', 'state'], 'GET', {}, app)
-            self.assertEqual(handler.send_json.call_args.args[1], 404)
+        handler.path = '/api/v1/scenes'
+        handler.headers = {'Authorization': 'Bearer ' + token}
+        def request(route, method='GET', body=None):
+            handler.send_json.reset_mock()
+            dispatch(handler, ['api', 'v1'] + route, method, body or {}, app)
+            args = handler.send_json.call_args.args
+            return args[1] if len(args) > 1 else 200, args[0]
+        self.assertEqual(request(['scenes'])[0], 404)
+        app.db['settings']['external_api_enabled'] = True
+        handler.headers = {'Cookie': 'lifx_session=x'}
+        self.assertEqual(request(['scenes'])[0], 401)
+        handler.headers = {'Authorization': 'Bearer ' + token}
+        self.assertEqual(request(['scenes'])[1]['scenes'][0]['id'], 's1')
+        self.assertEqual(request(['scenes', 's1'])[0], 200)
+        self.assertEqual(request(['all'], 'POST', {'power': False})[0], 403)
+        self.assertEqual(request(['admin', 'users'], 'POST')[0], 404)
+        app.apply.assert_not_called()
+        token_id = app.store.list_service_accounts()[0]['tokens'][0]['id']
+        self.assertNotIn('token_hash', app.store.list_service_accounts()[0]['tokens'][0])
+        app.store.update_service_account(account, 'Agent', False)
+        self.assertEqual(request(['scenes'])[0], 401)
+        app.store.update_service_account(account, 'Agent', True)
+        self.assertEqual(request(['scenes'])[0], 200)
+        app.store.revoke_service_token(account, token_id)
+        self.assertEqual(request(['scenes'])[0], 401)
+        app.store.delete_service_account(account)
+        self.assertEqual(app.store.list_service_accounts(), [])
