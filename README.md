@@ -66,6 +66,21 @@ Use `Authorization: Bearer <token>` with `GET /api/v1/state` to discover IDs. De
 
 Help / Docs is available from the user menu and mobile More menu. Standard patterns and global presets are included in new libraries; existing installations can import missing entries using the Add standard patterns/presets buttons without replacing custom entries. All starter entries are editable and removable; nothing runs automatically.
 
+### Command line client
+
+Use `python3 lifx_cli.py --help` for the dependency-free external API client. Set `LIFX_API_URL` (defaults to `http://localhost:8080/api/v1`) and `LIFX_API_TOKEN` in the client environment, or enter the token at the hidden interactive prompt.
+
+```bash
+python3 lifx_cli.py check
+python3 lifx_cli.py list lights --online true
+python3 lifx_cli.py --dry-run set light "Desk Lamp" --brightness 25
+python3 lifx_cli.py set group "Basement" --power on --brightness 50
+python3 lifx_cli.py pattern "Aurora" --lights "Desk Lamp"
+python3 lifx_cli.py stop "Desk Lamp"
+```
+
+Names are matched exactly, ignoring case, and ambiguous names are rejected. Global options precede the command. Use `--json` for JSON lists, `--ids` for literal IDs (including control-only tokens), and `--dry-run` to preview mutations. `set all` requires `--yes` for live changes. The CLI does not store credentials, follow redirects, or use ambient HTTP proxies. `check` is read-only and requires the read scope. Use only trusted LAN or secure private transport.
+
 ## Accounts and sign-in
 
 Use `./manage.sh install` to create the initial administrator account with a password you choose. Wrapper-managed installs never create a default development account. Existing installations automatically promote the first account to administrator. Create or manage additional accounts under User Management. Each user can sign in with their password or, once set, a 4 to 8 digit PIN. Five failed attempts lock that username for one minute.
@@ -74,7 +89,7 @@ Sessions are stored as token hashes in SQLite and survive service restarts and b
 
 The machine must be on the same network (same subnet or VLAN) as the lights. Allow inbound UDP through the firewall (the lights reply to the service's UDP socket). WSL needs working LAN connectivity for broadcast discovery.
 
-Every `/api` call except sign-in requires a session cookie. Do not expose the port to the internet.
+The internal API requires a browser session except sign-in; `/api/v1` instead requires a scoped service token. Do not expose the port to the internet.
 
 ## How it works
 
