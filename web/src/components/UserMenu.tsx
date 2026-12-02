@@ -86,6 +86,7 @@ export function UserMenu({ align = 'right', drop = 'down', block = false, compac
           <Link to="/settings" role="menuitem" className={item} onClick={() => setOpen(false)}>
             Settings
           </Link>
+          <Link to="/help" role="menuitem" className={item} onClick={() => setOpen(false)}>Help / Docs</Link>
           <Link to="/devices" role="menuitem" className={item} onClick={() => setOpen(false)}>
             All Devices
           </Link>
