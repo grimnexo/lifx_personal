@@ -224,10 +224,20 @@ def appearance_of(u):
     return {k: u.get(k, APPEARANCE_DEFAULTS[k]) for k in APPEARANCE_OPTIONS}
 
 
+NAVIGATION_LINKS = ('users', 'scenes', 'patterns', 'devices')
+
+
+def clean_navigation_links(value, role):
+    if not isinstance(value, list) or any(not isinstance(x, str) or x not in NAVIGATION_LINKS for x in value):
+        raise ValueError('Unknown navigation link')
+    return [x for x in dict.fromkeys(value) if x != 'users' or role == 'admin']
+
+
 def public_user(u):
     return {'id': u['id'], 'username': u['username'], 'name': u['name'], **appearance_of(u),
             'hasPin': bool(u.get('pin')), 'role': u['role'],
-            'showIps': u.get('showIps', False), 'hour24': u.get('hour24', True)}
+            'showIps': u.get('showIps', False), 'hour24': u.get('hour24', True),
+            'navigationLinks': clean_navigation_links(u.get('navigationLinks', []), u['role'])}
 
 
 if store.user_count() == 0:
@@ -1075,6 +1085,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(b[key], bool):
                     return self.send_json({'ok': False, 'error': f'{key} must be a boolean'}, 400)
                 user[key] = b[key]
+        if 'navigationLinks' in b:
+            try:
+                user['navigationLinks'] = clean_navigation_links(b['navigationLinks'], user['role'])
+            except ValueError as exc:
+                return self.send_json({'ok': False, 'error': str(exc)}, 400)
         user['name'] = name
         user.update(appearance)
         if new_pw is not None:
