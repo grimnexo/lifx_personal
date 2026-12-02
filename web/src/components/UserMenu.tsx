@@ -10,9 +10,10 @@ interface MenuPlacement {
   drop?: 'up' | 'down';
   block?: boolean;
   compact?: boolean;
+  hiddenLinks?: string[];
 }
 
-export function UserMenu({ align = 'right', drop = 'down', block = false, compact = false }: MenuPlacement) {
+export function UserMenu({ align = 'right', drop = 'down', block = false, compact = false, hiddenLinks = [] }: MenuPlacement) {
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -76,9 +77,9 @@ export function UserMenu({ align = 'right', drop = 'down', block = false, compac
             <div className="truncate text-[.8rem] text-mut">@{user?.username}</div>
           </div>
           <div className="my-1 h-px bg-line" />
-          {user?.role === 'admin' && <Link to="/users" role="menuitem" className={item} onClick={() => setOpen(false)}>User Management</Link>}
-          <Link to="/scenes" role="menuitem" className={item} onClick={() => setOpen(false)}>Scenes</Link>
-          <Link to="/patterns" role="menuitem" className={item} onClick={() => setOpen(false)}>Patterns</Link>
+          {user?.role === 'admin' && !hiddenLinks.includes('/users') && <Link to="/users" role="menuitem" className={item} onClick={() => setOpen(false)}>User Management</Link>}
+          {!hiddenLinks.includes('/scenes') && <Link to="/scenes" role="menuitem" className={item} onClick={() => setOpen(false)}>Scenes</Link>}
+          {!hiddenLinks.includes('/patterns') && <Link to="/patterns" role="menuitem" className={item} onClick={() => setOpen(false)}>Patterns</Link>}
           {user?.role === 'admin' && <Link to="/global-presets" role="menuitem" className={item} onClick={() => setOpen(false)}>Global Presets</Link>}
           <Link to="/profile" role="menuitem" className={item} onClick={() => setOpen(false)}>
             Profile
@@ -87,9 +88,7 @@ export function UserMenu({ align = 'right', drop = 'down', block = false, compac
             Settings
           </Link>
           <Link to="/help" role="menuitem" className={item} onClick={() => setOpen(false)}>Help / Docs</Link>
-          <Link to="/devices" role="menuitem" className={item} onClick={() => setOpen(false)}>
-            All Devices
-          </Link>
+          {!hiddenLinks.includes('/devices') && <Link to="/devices" role="menuitem" className={item} onClick={() => setOpen(false)}>All Devices</Link>}
           <div className="my-1 h-px bg-line" />
           <button type="button" role="menuitem" className={item} onClick={() => void signOut()}>
             Sign out
