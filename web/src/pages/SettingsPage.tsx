@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { ApplicationAdminCard } from '../components/ApplicationAdminCard';
 import { useApp } from '../context';
 import { useAuth } from '../auth';
 import { Link } from 'react-router-dom';
@@ -277,7 +278,7 @@ function SettingsForm() {
           )}
 
           {tab === 'groups' && <GroupsCard />}
-          {tab === 'application' && <ApplicationCard />}
+          {tab === 'application' && <><ApplicationCard /><ApplicationAdminCard /></>}
           {tab === 'display' && <DisplayCard />}
         </div>
 
