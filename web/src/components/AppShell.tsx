@@ -29,6 +29,7 @@ const moreLinks = [
   { to: '/devices', label: 'All Devices' },
   { to: '/profile', label: 'Profile' },
   { to: '/settings', label: 'Settings' },
+  { to: '/help', label: 'Help / Docs' },
 ];
 
 const tabClass = ({ isActive }: { isActive: boolean }) =>
@@ -40,7 +41,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const { powerAll } = useApp();
+  const { powerAll, settings } = useApp();
+  useEffect(() => { document.title = settings.page_title || 'LIFX Personal'; }, [settings.page_title]);
   const links = user?.role === 'admin' ? [...moreLinks, { to: '/global-presets', label: 'Global Presets' }, { to: '/users', label: 'User Management' }] : moreLinks;
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
