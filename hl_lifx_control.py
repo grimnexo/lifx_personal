@@ -4,6 +4,7 @@ Standard library only (Python 3.8+). See README.md."""
 import datetime as dt, hashlib, hmac, ipaddress, json, math, mimetypes, os, random, re, secrets, socket, sqlite3, struct, threading, time
 import html, sys
 import lifx_external_api
+from lifx_service_accounts import admin_route as service_admin_route
 from lifx_starters import STANDARD_PATTERNS, STANDARD_PRESETS, merge_starters
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1298,6 +1299,8 @@ class Handler(BaseHTTPRequestHandler):
         user = self.session_user()
         if not user:
             return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+        if parts[1:3] == ['admin', 'service-accounts']:
+            return service_admin_route(self, store, parts, method, b)
         if parts[1:3] == ['admin', 'users']:
             return self.manage_users(parts, method, b)
         if path == '/api/admin/application' and method in ('GET', 'PUT'):
@@ -1313,7 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
                     updated = dict(db['settings'], page_title=title.strip(), external_api_enabled=enabled)
                     store.save_data({'settings': updated})
                     db['settings'].update(updated)
-                return self.send_json({'ok': True, 'page_title': db['settings']['page_title'], 'external_api_enabled': db['settings']['external_api_enabled'], 'token_configured': bool(lifx_external_api.configured_token())})
+                return self.send_json({'ok': True, 'page_title': db['settings']['page_title'], 'external_api_enabled': db['settings']['external_api_enabled'], 'service_accounts': len(store.list_service_accounts())})
         if path in ('/api/patterns/standard', '/api/admin/global-presets/standard') and method == 'POST':
             with store.lock:
                 actor = self.session_user()
