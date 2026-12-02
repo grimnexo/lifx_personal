@@ -69,3 +69,54 @@ class CliTests(unittest.TestCase):
             self.assertEqual(exc.exception.code, 0)
             self.assertEqual(main(['examples']), 0)
             self.assertEqual(main([]), 0)
+
+
+    def test_pattern_argument_forms(self):
+        for argv in (
+            ['pattern', 'Brimstone', '--light', 'abc'],
+            ['pattern', '--light', 'abc', 'Brimstone'],
+            ['pattern', '--lights', 'abc', '--pattern', 'Brimstone'],
+            ['pattern', 'Brimstone', '--lights', 'abc'],
+        ):
+            with self.subTest(argv=argv):
+                args = parser().parse_args(argv)
+                self.assertEqual(args.target, 'Brimstone')
+                self.assertEqual(args.lights, ['abc'])
+
+    def test_stop_argument_forms(self):
+        for argv in (
+            ['stop', 'abc', 'def'],
+            ['stop', '--lights', 'abc', 'def'],
+            ['stop', '--light', 'abc', '--light', 'def'],
+        ):
+            with self.subTest(argv=argv):
+                args = parser().parse_args(argv)
+                self.assertEqual(args.lights, ['abc', 'def'])
+
+    def test_invalid_pattern_and_stop_arguments(self):
+        for argv in (
+            ['pattern', '--lights', 'abc', 'Brimstone'],
+            ['pattern', 'Brimstone'],
+            ['pattern', 'Brimstone', '--pattern', 'Other', '--light', 'abc'],
+            ['stop'],
+        ):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit) as exc:
+                parser().parse_args(argv)
+            self.assertEqual(exc.exception.code, 2)
+
+    def test_stop_deduplicates_resolved_targets(self):
+        client = Mock()
+        client.resolve.return_value = 'abc'
+        with patch('lifx_cli.output'):
+            execute(parser().parse_args(['stop', '--light', 'abc', '--light', 'Desk']), client)
+        client.request.assert_called_once_with('stop-lights', 'POST', {'lights': ['abc']})
+
+    def test_help_contains_examples(self):
+        import io
+        from contextlib import redirect_stdout
+        for topic in (['pattern'], ['stop'], ['set', 'light'], ['list'], ['preset'], ['config', 'setup']):
+            with self.subTest(topic=topic), io.StringIO() as stream, redirect_stdout(stream):
+                with self.assertRaises(SystemExit) as exc:
+                    main(['help'] + topic)
+                self.assertEqual(exc.exception.code, 0)
+                self.assertIn('Examples:', stream.getvalue())
