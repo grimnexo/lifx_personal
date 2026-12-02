@@ -3,6 +3,7 @@
 Standard library only. The database file is lifx.db beside hl_lifx_control.py."""
 import hashlib, json, sqlite3, threading, time, secrets
 from pathlib import Path
+from lifx_service_accounts import SERVICE_SCHEMA, ServiceAccountStore
 
 LIST_KEYS = ('groups', 'schedules', 'scenes', 'favorites', 'patterns', 'global_presets')
 SESSION_SECONDS = 365 * 24 * 3600
@@ -81,12 +82,12 @@ def _user_values(u):
             json.dumps(u['password']), json.dumps(u['pin']) if u.get('pin') else None, u.get('role', 'member'), int(u.get('showIps', False)), int(u.get('hour24', True)), u.get('favoritesView', 'large'))
 
 
-class Store:
+class Store(ServiceAccountStore):
     def __init__(self, path):
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute('PRAGMA foreign_keys = ON')
-        self.conn.executescript(SCHEMA)
+        self.conn.executescript(SCHEMA + SERVICE_SCHEMA)
         have = {row['name'] for row in self.conn.execute('PRAGMA table_info(users)')}
         for column, decl in USER_MIGRATIONS.items():
             if column not in have:
