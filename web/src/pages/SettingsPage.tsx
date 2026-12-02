@@ -282,7 +282,7 @@ function SettingsForm() {
           {tab === 'groups' && <GroupsCard />}
           {tab === 'application' && <ApplicationCard />}
           {tab === 'admin' && user?.role === 'admin' && <><ApplicationAdminCard /><section className={card}><h2 className="text-lg font-semibold">Administration</h2><Link className={btnSmall} to="/users">Manage users and service accounts</Link><Link className={btnSmall} to="/global-presets">Manage global presets</Link><Link className={btnSmall} to="/help">Developer documentation</Link></section></>}
-          {tab === 'display' && <DisplayCard />}
+          {tab === 'display' && <><DisplayCard /><NavigationCard /></>}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3">
@@ -706,6 +706,29 @@ function LightAddressesCard() {
       )}
     </section>
   );
+}
+
+function NavigationCard() {
+  const { user, saveAccount } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const links = user?.navigationLinks ?? [];
+  const options = [{ id: 'users', label: 'Users' }, { id: 'scenes', label: 'Scenes' }, { id: 'patterns', label: 'Patterns' }, { id: 'devices', label: 'Devices' }].filter(l => l.id !== 'users' || user?.role === 'admin');
+  async function save(next: string[]) {
+    setBusy(true); setError('');
+    const r = await saveAccount({ navigationLinks: next });
+    if (!r.ok) setError(r.error ?? 'Could not save navigation.');
+    setBusy(false);
+  }
+  return <section className={card} aria-label="Navigation preferences">
+    <h2 className="text-lg font-semibold">Navigation</h2>
+    <p className="text-mut">Pin extra pages to your desktop navigation. Unpinned pages remain in the account menu. On mobile, all extra pages are in More.</p>
+    <fieldset disabled={busy} className="grid gap-3 border-0 p-0">
+      {options.map(l => <label key={l.id} className="flex items-center justify-between gap-2">{l.label}<Switch checked={links.includes(l.id)} label={'Pin ' + l.label} onChange={v => void save(v ? [...links, l.id] : links.filter(id => id !== l.id))} /></label>)}
+      <button type="button" className={btnSmall} disabled={!links.length} onClick={() => void save([])}>Reset to default</button>
+    </fieldset>
+    {error && <p role="alert" className="text-danger">{error}</p>}
+  </section>;
 }
 
 function DisplayCard() {
