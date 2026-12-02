@@ -57,8 +57,8 @@ Global options precede the command: `--url URL`, `--timeout SECONDS`, `--json`, 
 | set group TARGET | groups:control |
 | set all --yes | all:control |
 | scene TARGET | scenes:control |
-| pattern TARGET --lights LIGHT... | patterns:control |
-| stop LIGHT... | patterns:control |
+| pattern TARGET --light LIGHT (or --lights LIGHT...) | patterns:control |
+| stop LIGHT... (or --light LIGHT / --lights LIGHT...) | patterns:control |
 | preset TARGET --light LIGHT | presets:apply |
 
 Name resolution also requires read scope; use literal IDs with global `--ids` for control-only tokens. Exact IDs take precedence over case-insensitive exact names. Ambiguous names are rejected.
@@ -89,8 +89,12 @@ lifx set light "Desk Lamp" --power on
 lifx set light "Desk Lamp" --hue 275 --saturation 90 --brightness 50 --transition 2
 lifx set group "Basement" --power on --saturation 0 --kelvin 2700 --brightness 60
 lifx scene "Evening"
+lifx pattern "Aurora" --light "Desk Lamp"
+lifx pattern --light "Desk Lamp" "Aurora"
 lifx pattern "Aurora" --lights "Desk Lamp" "Floor Lamp"
-lifx stop "Desk Lamp" "Floor Lamp"
+lifx pattern --lights "Desk Lamp" "Floor Lamp" --pattern "Aurora"
+lifx stop --light "Desk Lamp"
+lifx stop --lights "Desk Lamp" "Floor Lamp"
 lifx preset "Warm White" --light "Desk Lamp"
 lifx --ids set light LIGHT_ID --power on
 lifx --dry-run set all --power off
@@ -98,6 +102,12 @@ lifx set all --power off --yes
 ```
 
 Power is on/off; hue is 0–360 degrees; saturation and brightness are percentages (0–100); kelvin is 1500–9000; transition is seconds (0–7200). For white light set saturation to zero. Standalone patterns require online powered-on bulbs. Dry runs resolve names but send no POST; they do not prove that the token has permission for the eventual mutation. Live whole-house changes require --yes.
+
+### Pattern and stop syntax
+
+Use repeatable `--light LIGHT` for single targets or `--lights LIGHT [LIGHT ...]` for multiple targets. Because `--lights` consumes consecutive values, place the positional pattern before it, or use the explicit `--pattern PATTERN` option. `stop` also accepts the original positional light list. Duplicate resolved IDs are removed before sending a request.
+
+Run `lifx help pattern`, `lifx help stop`, or `lifx help set light` to see command-specific examples and permissions.
 
 ## Troubleshooting
 
