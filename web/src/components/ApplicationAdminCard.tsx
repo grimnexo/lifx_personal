@@ -19,10 +19,10 @@ function AdminForm() {
   const [message, setMessage] = useState('');
   async function save() {
     setBusy(true); setMessage('');
-    const r = await api<{ token_configured: boolean }>('admin/application', 'PUT', { page_title: title, external_api_enabled: enabled });
+    const r = await api<{ service_accounts: number }>('admin/application', 'PUT', { page_title: title, external_api_enabled: enabled });
     if (r.ok) {
       await refresh();
-      setMessage(enabled && !r.token_configured ? 'Saved. Set LIFX_API_TOKEN on the server and restart it to activate the API.' : 'Application settings saved.');
+      setMessage(enabled && !r.service_accounts ? 'Saved. Create a service account and issue an API token in User Management.' : 'Application settings saved.');
     } else setMessage(r.error ?? 'Could not save application settings.');
     setBusy(false);
   }
@@ -31,7 +31,7 @@ function AdminForm() {
     <p className="text-mut text-sm">Administrator settings shared across devices.</p>
     <Field label="Browser tab title"><input className={input} maxLength={80} value={title} onChange={e => setTitle(e.target.value)} /></Field>
     <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Enable external API</label>
-    <p className="text-mut text-sm">Requires a server-side LIFX_API_TOKEN of at least 32 characters. The web UI works independently of this setting. <Link to="/help">API setup and examples</Link></p>
+    <p className="text-mut text-sm">Requires a scoped service account token. The web UI works independently of this setting. <Link to="/users">Manage service accounts</Link> · <Link to="/help">API setup and examples</Link></p>
     <div className="flex flex-wrap gap-2">
       <button type="button" className={btnSmall} onClick={() => setTitle('LIFX Personal')}>Reset title</button>
       <button type="button" className={btnPrimary} disabled={busy || !title.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save application settings'}</button>
