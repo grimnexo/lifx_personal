@@ -90,66 +90,32 @@ class InstallationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('Invalid saved port', result.stderr)
 
-    def test_docker_update_preserves_prior_running_state(self):
-        # Stub external dependencies so this tests orchestration without Docker or Git.
-        docker_stub = """#!/usr/bin/env bash
-set -e
-if [[ "$1" == info ]]; then exit 0; fi
-[[ "$1" == compose ]] || exit 90
-shift
-if [[ "$1" == version ]]; then exit 0; fi
-if [[ "$1" == -f ]]; then shift 2; fi
-if [[ "$1" == -p ]]; then shift 2; fi
-case "$1" in
-  ps)
-    [[ "$2" == --status && "$3" == running && "$4" == --services ]] || exit 91
-    [[ "${DOCKER_ACTIVE:-0}" == 1 ]] && echo lifx
-    ;;
-  build) echo build >> "$DOCKER_CALLS" ;;
-  up) echo up >> "$DOCKER_CALLS" ;;
-  *) exit 92 ;;
-esac
-"""
-        git_stub = """#!/usr/bin/env bash
-set -e
-[[ "$1" == -C ]] || exit 93
-shift 2
-case "$1" in
-  status) exit 0 ;;
-  pull) exit 0 ;;
-  *) exit 94 ;;
-esac
-"""
-        for active in ('0', '1'):
-            with self.subTest(active=active), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
-                shutil.copy(ROOT / 'manage.sh', root / 'manage.sh')
-                (root / '.git').mkdir()
-                state = root / '.lifx'
-                state.mkdir()
-                (state / 'mode').write_text('docker\n')
-                bindir = root / 'bin'
-                bindir.mkdir()
-                for executable, code in (('docker', docker_stub), ('git', git_stub)):
-                    file = bindir / executable
-                    file.write_text(code)
-                    file.chmod(0o755)
-                calls = root / 'docker-calls.txt'
-                env = os.environ.copy()
-                env.update(PATH=str(bindir) + os.pathsep + env.get('PATH', ''),
-                           DOCKER_ACTIVE=active, DOCKER_CALLS=str(calls))
-                result = subprocess.run(['bash', str(root / 'manage.sh'), 'update'],
-                                        capture_output=True, text=True, env=env)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(calls.read_text().strip(), 'up' if active == '1' else 'build')
-                if active == '0':
-                    self.assertIn('left stopped', result.stdout)
+    def test_removed_runtime_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copy(ROOT / 'manage.sh', root / 'manage.sh')
+            result = subprocess.run(['bash', str(root / 'manage.sh'), 'install', 'docker'],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Only native installation', result.stderr)
+
+    def test_existing_container_mode_requires_explicit_migration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copy(ROOT / 'manage.sh', root / 'manage.sh')
+            state = root / '.lifx'
+            state.mkdir()
+            (state / 'mode').write_text('docker\n')
+            result = subprocess.run(['bash', str(root / 'manage.sh'), 'start'],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Former container installs', result.stderr)
 
     def test_entrypoint_help(self):
         result = subprocess.run(['bash', str(ROOT / 'manage.sh'), '--help'],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('install [native|docker]', result.stdout)
+        self.assertIn('install [native]', result.stdout)
         self.assertIn('backup', result.stdout)
 
 

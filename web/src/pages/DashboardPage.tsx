@@ -4,10 +4,10 @@ import { FavoritesBar } from '../components/FavoritesBar';
 import { Icon, type IconName } from '../components/icons';
 import { ServerClock } from '../components/ServerClock';
 import { StatusAlerts } from '../components/StatusAlerts';
-import { Badge, btnDanger, btnPrimary, btnSmall, card } from '../components/ui';
+import { Badge, btnSmall, card } from '../components/ui';
 
 export function DashboardPage() {
-  const { lights, groups, schedules, rooms, sun, settings, live, connError, powerAll, stopSchedule } = useApp();
+  const { lights, groups, schedules, sun, settings, live, connError, stopSchedule } = useApp();
   const running = schedules.filter((s) => s.running);
 
   const onCount = lights.filter((l) => l.on && l.online).length;
@@ -67,19 +67,10 @@ export function DashboardPage() {
             <div className="h-full rounded-full bg-acc transition-[width]" style={{ width: `${percentOn}%` }} />
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2 sm:mt-0">
-          <button className={btnPrimary} onClick={() => powerAll(true)}>
-            Turn all on
-          </button>
-          <button className={btnDanger} onClick={() => powerAll(false)}>
-            Turn all off
-          </button>
-        </div>
       </section>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Stat to="/lights" icon="lights" label="Lights" value={lights.length} />
-        <Stat to="/rooms" icon="rooms" label="Rooms" value={rooms.length} />
         <Stat to="/groups" icon="groups" label="Groups" value={visibleGroups.length} />
         <Stat to="/schedules" icon="schedules" label="Schedules" value={schedules.length} />
       </div>

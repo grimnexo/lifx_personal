@@ -15,12 +15,6 @@ const GLYPHS = {
       <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" />
     </>
   ),
-  rooms: (
-    <>
-      <rect x="5" y="3" width="14" height="18" rx="1.5" />
-      <circle cx="15" cy="12" r="1" />
-    </>
-  ),
   groups: (
     <>
       <path d="m12 3 9 5-9 5-9-5 9-5z" />

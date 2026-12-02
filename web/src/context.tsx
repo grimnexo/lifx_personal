@@ -10,10 +10,10 @@ import type {
   FxKind,
   FxOptions,
   Group,
+  GlobalPreset,
   Light,
   Pattern,
   Preset,
-  Room,
   Scene,
   Schedule,
   SectionKey,
@@ -38,9 +38,11 @@ export interface AppCtx {
   lights: Light[];
   groups: Group[];
   schedules: Schedule[];
-  rooms: Room[];
   scenes: Scene[];
   patterns: Pattern[];
+  globalPresets: GlobalPreset[];
+  saveGlobalPresets(presets: GlobalPreset[]): Promise<ApiResult>;
+  applyGlobalPreset(mac: string, presetId: string): Promise<ApiResult>;
   favorites: Favorite[];
   sun: Sun | null;
   serverTime?: AppState['server_time'];
@@ -63,12 +65,13 @@ export interface AppCtx {
   startPattern(macs: string[], p: Pattern): void;
   stopLights(macs: string[]): void;
   applyPreset(g: Group, p: Preset): void;
-  powerRoom(room: Room, on: boolean): void;
+  savePreset(groupId: string, preset: Preset, create: boolean): Promise<ApiResult>;
   recallScene(scene: Scene): void;
+  toggleScene(sceneId: string, active: boolean): Promise<ApiResult & { skipped?: string[] }>;
+  stopScene(mac: string, sceneId: string): Promise<ApiResult>;
   captureScene(name: string): void;
-  updateRooms(rooms: Room[]): void;
   updateScenes(scenes: Scene[]): void;
-  updatePatterns(patterns: Pattern[]): void;
+  updatePatterns(patterns: Pattern[]): Promise<ApiResult>;
   updateFavorites(favorites: Favorite[]): void;
   updateGroups(fn: (gs: Group[]) => Group[]): void;
   updateSchedules(fn: (ss: Schedule[]) => Schedule[]): void;
@@ -114,9 +117,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lights: [],
     groups: [],
     schedules: [],
-    rooms: [],
     scenes: [],
     patterns: [],
+    global_presets: [],
     favorites: [],
     sun: null,
     settings: DEFAULT_SETTINGS,
@@ -170,9 +173,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lights: keepEdits ? d.lights : s.lights ?? [],
       groups: keepSaved ? d.groups : s.groups ?? [],
       schedules: keepSaved ? d.schedules.map((x) => ({ ...x, running: s.schedules?.find((y) => y.id === x.id)?.running ?? null })) : s.schedules ?? [],
-      rooms: keepSaved ? d.rooms : s.rooms ?? [],
       scenes: keepSaved ? d.scenes : s.scenes ?? [],
       patterns: keepSaved ? d.patterns : s.patterns ?? [],
+      global_presets: keepSaved ? d.global_presets : s.global_presets ?? [],
       favorites: keepSaved ? d.favorites : s.favorites ?? [],
       sun: s.sun ?? null,
       server_time: s.server_time,
@@ -203,22 +206,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(
-    () =>
-      subscribeLights(
-        (lights) => {
-          fails.current = 0;
-          setConnError(null);
-          if (Date.now() - lastEdit.current < 1500) return;
-          setData((d) => ({ ...d, lights }));
-        },
-        (on) => {
-          liveRef.current = on;
-          setLive(on);
-        },
-      ),
-    [],
-  );
+  useEffect(() => {
+    // A scene can change while an optimistic manual edit is settling. SSE
+    // only emits changes, so a dropped final snapshot must trigger a refresh.
+    let timer: number | undefined;
+    function recover() {
+      window.clearTimeout(timer);
+      const remaining = 1500 - (Date.now() - lastEdit.current);
+      if (remaining > 0) {
+        timer = window.setTimeout(recover, remaining + 20);
+      } else {
+        timer = undefined;
+        void refresh();
+      }
+    }
+    const unsubscribe = subscribeLights(
+      (lights) => {
+        fails.current = 0;
+        setConnError(null);
+        if (Date.now() - lastEdit.current < 1500) {
+          recover();
+          return;
+        }
+        window.clearTimeout(timer);
+        timer = undefined;
+        setData((d) => ({ ...d, lights }));
+      },
+      (on) => {
+        liveRef.current = on;
+        setLive(on);
+      },
+    );
+    return () => { unsubscribe(); window.clearTimeout(timer); };
+  }, []);
 
   // Sends for the same key within 90 ms are merged into one request
   function queue(key: string, path: string, body: Body, now = false) {
@@ -246,38 +266,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
   function setFx(macs: string[], k: FxKind | 'pattern' | null) {
     setData((d) => ({
       ...d,
-      lights: d.lights.map((l) => (macs.includes(l.mac) ? { ...l, fx: k && l.on && l.online ? k : null } : l)),
+      lights: d.lights.map((l) => {
+        if (!macs.includes(l.mac)) return l;
+        if (k && l.on && l.online) return { ...l, fx: k, scene: null, pattern: null };
+        return !k && l.fx ? { ...l, fx: null, scene: null, pattern: null } : l;
+      }),
     }));
   }
 
   function setLight(mac: string, local: Partial<Light>, body: Body = {}) {
     markEdit();
-    updateLights((l) => l.mac === mac, local);
-    if (Object.keys(body).length) queue('light:' + mac, 'light/' + mac, body);
+    const sends = Object.keys(body).length > 0;
+    updateLights((l) => l.mac === mac, sends ? { ...local, fx: null, scene: null, pattern: null } : local);
+    if (sends) queue('light:' + mac, 'light/' + mac, body);
   }
 
   function setGroupLights(g: Group, local: Partial<Light>, body: Body, now = false) {
     markEdit();
-    updateLights((l) => g.members.includes(l.mac), local);
+    updateLights((l) => g.members.includes(l.mac), { ...local, fx: null, scene: null, pattern: null });
     queue('group:' + g.id, 'group/' + g.id, body, now);
   }
 
   function powerGroup(g: Group, on: boolean, transition?: number) {
     markEdit();
-    updateLights((l) => g.members.includes(l.mac), { on });
+    updateLights((l) => g.members.includes(l.mac), { on, fx: null, scene: null, pattern: null });
     void api('group/' + g.id, 'POST', transition === undefined ? { power: on } : { power: on, transition });
   }
 
   function powerAll(on: boolean) {
     markEdit();
-    setData((d) => ({ ...d, lights: d.lights.map((l) => ({ ...l, on })) }));
+    setData((d) => ({ ...d, lights: d.lights.map((l) => ({ ...l, on, fx: null, scene: null, pattern: null })) }));
     void api('all', 'POST', { power: on });
   }
 
   function applyToLights(macs: string[], body: Body, local: Partial<Light>) {
     if (macs.length === 0) return;
     markEdit();
-    updateLights((l) => macs.includes(l.mac), local);
+    updateLights((l) => macs.includes(l.mac), { ...local, fx: null, scene: null, pattern: null });
     void api('all', 'POST', { ...body, macs });
   }
 
@@ -291,14 +316,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setFx(macs, null);
   }
 
+  async function syncLightCommand(path: string, body?: Body): Promise<ApiResult & { skipped?: string[] }> {
+    const r = await api<{ lights: Light[]; skipped: string[] }>(path, 'POST', body);
+    if (r.ok && r.lights) {
+      const states = new Map(r.lights.map((l) => [l.mac, l]));
+      setData((d) => ({ ...d, lights: d.lights.map((l) => states.get(l.mac) ?? l) }));
+    }
+    return r;
+  }
+
+  async function applyGlobalPreset(mac: string, presetId: string): Promise<ApiResult> {
+    return syncLightCommand('light/' + mac + '/global-preset/' + presetId);
+  }
+
+  async function saveGlobalPresets(presets: GlobalPreset[]): Promise<ApiResult> {
+    const r = await api<{ global_presets: GlobalPreset[] }>('admin/global-presets', 'PUT',
+      { presets, expected: dataRef.current.global_presets });
+    if (r.ok && r.global_presets) {
+      const next = r.global_presets;
+      markSave();
+      dataRef.current = { ...dataRef.current, global_presets: next };
+      setData((d) => ({ ...d, global_presets: next }));
+    } else {
+      void refresh();
+    }
+    return r;
+  }
+
   function startPattern(macs: string[], p: Pattern) {
-    void api('pattern/' + p.id + '/apply', 'POST', { lights: macs });
-    setFx(macs, 'pattern');
+    void syncLightCommand('pattern/' + p.id + '/apply', { lights: macs }).then((r) => {
+      if (!r.ok) setConnError(r.error ?? 'Could not start pattern.');
+    });
   }
 
   function stopLights(macs: string[]) {
-    void api('stop-lights', 'POST', { lights: macs });
-    setFx(macs, null);
+    void syncLightCommand('stop-lights', { lights: macs }).then((r) => {
+      if (!r.ok) setConnError(r.error ?? 'Could not stop pattern.');
+    });
   }
 
   function applyPreset(g: Group, p: Preset) {
@@ -308,12 +362,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...d,
       lights: d.lights.map((l) => {
         const c = p.lights[l.mac];
-        return c && g.members.includes(l.mac) ? { ...l, on: c.on, h: c.h, s: c.s, b: c.b, k: c.k } : l;
+        return c && g.members.includes(l.mac) ? { ...l, on: c.on, h: c.h, s: c.s, b: c.b, k: c.k, fx: null, scene: null, pattern: null } : l;
       }),
     }));
     void Promise.all(
       entries.map(([m, c]) => api('light/' + m, 'POST', { h: c.h, s: c.s, b: c.b, k: c.k, power: c.on })),
     );
+  }
+
+  async function savePreset(groupId: string, preset: Preset, create: boolean): Promise<ApiResult> {
+    const r = await api<{ group: Group }>('group/' + groupId + '/presets/' + preset.id, 'PUT', { ...preset, create });
+    if (r.ok && r.group) {
+      const group = r.group;
+      markSave();
+      dataRef.current = { ...dataRef.current, groups: dataRef.current.groups.map((g) => g.id === groupId ? group : g) };
+      setData((d) => ({ ...d, groups: d.groups.map((g) => g.id === groupId ? group : g) }));
+    }
+    return r;
   }
 
   function updateGroups(fn: (gs: Group[]) => Group[]) {
@@ -324,25 +389,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void api('groups', 'PUT', { groups });
   }
 
-  function powerRoom(room: Room, on: boolean) {
-    markEdit();
-    updateLights((l) => room.lights.includes(l.mac), { on });
-    void api('room/' + room.id, 'POST', { power: on });
+  function recallScene(scene: Scene) {
+    void syncLightCommand('scene/' + scene.id + '/apply').then((r) => {
+      if (!r.ok) setConnError(r.error ?? 'Could not apply scene.');
+    });
   }
 
-  function recallScene(scene: Scene) {
-    markEdit();
-    const patterned = new Set(scene.patterns.flatMap((r) => r.lights));
-    setData((d) => ({
-      ...d,
-      lights: d.lights.map((l) => {
-        const c = scene.lights[l.mac];
-        const next = c ? { ...l, on: c.on, h: c.h, s: c.s, b: c.b, k: c.k } : l;
-        const fx = patterned.has(l.mac) && next.on && next.online ? 'pattern' : c ? null : l.fx;
-        return { ...next, fx };
-      }),
-    }));
-    void api('scene/' + scene.id + '/apply', 'POST');
+  async function toggleScene(sceneId: string, active: boolean) {
+    const r = await syncLightCommand('scene/' + sceneId + '/toggle', { active });
+    if (!r.ok) void refresh();
+    return r;
+  }
+
+  async function stopScene(mac: string, sceneId: string): Promise<ApiResult> {
+    const r = await syncLightCommand('light/' + mac + '/scene/stop', { sceneId });
+    if (!r.ok) void refresh();
+    return r;
   }
 
   function captureScene(name: string) {
@@ -355,13 +417,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateScenes([...dataRef.current.scenes, { id, name, lights, patterns: [] }]);
   }
 
-  function updateRooms(rooms: Room[]) {
-    dataRef.current = { ...dataRef.current, rooms };
-    markSave();
-    setData((d) => ({ ...d, rooms }));
-    void api('rooms', 'PUT', { rooms });
-  }
-
   function updateScenes(scenes: Scene[]) {
     dataRef.current = { ...dataRef.current, scenes };
     markSave();
@@ -369,11 +424,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void api('scenes', 'PUT', { scenes });
   }
 
-  function updatePatterns(patterns: Pattern[]) {
-    dataRef.current = { ...dataRef.current, patterns };
-    markSave();
-    setData((d) => ({ ...d, patterns }));
-    void api('patterns', 'PUT', { patterns });
+  async function updatePatterns(patterns: Pattern[]): Promise<ApiResult> {
+    const r = await api<{ patterns: Pattern[] }>('patterns', 'PUT', { patterns, expected: dataRef.current.patterns });
+    if (r.ok && r.patterns) {
+      const next = r.patterns;
+      markSave();
+      dataRef.current = { ...dataRef.current, patterns: next };
+      setData((d) => ({ ...d, patterns: next }));
+    } else {
+      void refresh();
+    }
+    return r;
   }
 
   function updateFavorites(favorites: Favorite[]) {
@@ -444,9 +505,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     lights,
     groups: data.groups,
     schedules: data.schedules,
-    rooms: data.rooms,
     scenes: data.scenes,
     patterns: data.patterns,
+    globalPresets: data.global_presets,
+    saveGlobalPresets,
+    applyGlobalPreset,
     favorites: data.favorites,
     sun: data.sun,
     serverTime: data.server_time,
@@ -469,10 +532,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     startPattern,
     stopLights,
     applyPreset,
-    powerRoom,
+    savePreset,
     recallScene,
+    toggleScene,
+    stopScene,
     captureScene,
-    updateRooms,
     updateScenes,
     updatePatterns,
     updateFavorites,

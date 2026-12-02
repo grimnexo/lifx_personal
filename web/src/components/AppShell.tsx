@@ -6,27 +6,27 @@ import { BrandTile } from './BrandTile';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './icons';
 import { Modal } from './ui';
-import { ScenesMenu } from './ScenesMenu';
+import { useApp } from '../context';
+import { btnSmall, btnDanger } from './ui';
 import { ScheduleDialog } from './ScheduleDialog';
 import { UserMenu } from './UserMenu';
 
 const sections: { to: string; label: string; end: boolean; icon: IconName }[] = [
-  { to: '/', label: 'Dashboard', end: true, icon: 'dashboard' },
   { to: '/lights', label: 'Lights', end: false, icon: 'lights' },
-  { to: '/rooms', label: 'Rooms', end: false, icon: 'rooms' },
   { to: '/groups', label: 'Groups', end: false, icon: 'groups' },
   { to: '/schedules', label: 'Schedules', end: false, icon: 'schedules' },
 ];
 
 const mobileTabs = [
-  { to: '/', label: 'Dashboard', end: true },
   { to: '/lights', label: 'Lights', end: false },
-  { to: '/rooms', label: 'Rooms', end: false },
+  { to: '/groups', label: 'Groups', end: false },
   { to: '/schedules', label: 'Schedules', end: false },
 ];
 
 const moreLinks = [
-  { to: '/groups', label: 'Groups' },
+  { to: '/scenes', label: 'Scenes' },
+  { to: '/patterns', label: 'Patterns' },
+  { to: '/devices', label: 'All Devices' },
   { to: '/profile', label: 'Profile' },
   { to: '/settings', label: 'Settings' },
 ];
@@ -40,13 +40,15 @@ export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user } = useAuth();
+  const { powerAll } = useApp();
+  const links = user?.role === 'admin' ? [...moreLinks, { to: '/global-presets', label: 'Global Presets' }, { to: '/users', label: 'User Management' }] : moreLinks;
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const branding = useBranding();
   const sidebar = user?.layout === 'side';
   const collapsed = sidebar && branding.sidebarCollapsed;
   const name = brandLabel(branding);
-  const moreActive = moreLinks.some((l) => pathname === l.to || pathname.startsWith(l.to + '/'));
+  const moreActive = links.some((l) => pathname === l.to || pathname.startsWith(l.to + '/'));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -57,7 +59,6 @@ export function AppShell() {
       if (e.key === '?') setHelpOpen(true);
       else if (e.key === 'h') navigate('/');
       else if (e.key === 'l') navigate('/lights');
-      else if (e.key === 'r') navigate('/rooms');
       else if (e.key === 'g') navigate('/groups');
       else if (e.key === 'c') navigate('/schedules');
       else if (e.key === 'd') navigate('/devices');
@@ -117,7 +118,7 @@ export function AppShell() {
             ))}
           </ul>
           <div className="mt-auto grid gap-2">
-            <ScenesMenu align="left" drop="up" block={!collapsed} compact={collapsed} />
+            <NavLink to="/scenes" className={btnSmall} title="Scenes">{collapsed ? <Icon name="spark" /> : 'Scenes'}</NavLink>
             <UserMenu align="left" drop="up" block={!collapsed} compact={collapsed} />
           </div>
         </nav>
@@ -125,14 +126,14 @@ export function AppShell() {
 
       <nav
         aria-label="Main"
-        className={`sticky top-0 z-30 border-b border-line bg-card/90 backdrop-blur ${sidebar ? 'md:hidden' : ''}`}
+        className={`sticky top-0 z-30 border-b border-line bg-card/90 backdrop-blur ${collapsed ? 'md:ml-16' : sidebar ? 'md:ml-60' : ''}`}
       >
-        <div className="mx-auto flex max-w-[1100px] items-center gap-x-6 px-4 py-3">
-          <NavLink to="/" className="flex items-center gap-2 text-[1.05rem] font-bold text-ink no-underline">
+        <div className="mx-auto flex max-w-[1100px] flex-wrap items-center gap-2 px-3 py-2">
+          <NavLink to="/" className={`flex min-w-0 items-center gap-2 text-[1.05rem] font-bold text-ink no-underline ${sidebar ? 'md:hidden' : ''}`}>
             <BrandTile icon={branding.icon} customIcon={branding.customIcon} />
-            {name}
+            <span className="max-w-[110px] truncate sm:max-w-none">{name}</span>
           </NavLink>
-          <ul className="m-0 hidden list-none gap-1 p-0 md:flex">
+          <ul className={`m-0 hidden list-none gap-1 p-0 ${sidebar ? '' : 'md:flex'}`}>
             {sections.map((l) => (
               <li key={l.to}>
                 <NavLink
@@ -150,8 +151,9 @@ export function AppShell() {
             ))}
           </ul>
           <div className="ml-auto flex items-center gap-2">
-            <ScenesMenu />
-            <UserMenu />
+            <button type="button" className={btnSmall} onClick={() => powerAll(true)}>All On</button>
+            <button type="button" className={btnDanger + ' !px-2.5 !py-1 !text-[.8rem]'} onClick={() => powerAll(false)}>All Off</button>
+            <UserMenu compact />
           </div>
         </div>
       </nav>
@@ -188,7 +190,7 @@ export function AppShell() {
           More
         </h2>
         <ul className="m-0 grid list-none gap-1 p-0">
-          {moreLinks.map((l) => (
+          {links.map((l) => (
             <li key={l.to}>
               <NavLink
                 to={l.to}
@@ -215,7 +217,6 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
   const rows: [string, string][] = [
     ['H', 'Dashboard'],
     ['L', 'Lights'],
-    ['R', 'Rooms'],
     ['G', 'Groups'],
     ['C', 'Schedules'],
     ['D', 'Devices'],

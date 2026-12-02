@@ -3,7 +3,7 @@ import { useApp } from '../context';
 import { groupColor, hueSat, lightHex } from '../color';
 import { FX, STROBE_WARN, plural } from '../constants';
 import type { FxKind, Group } from '../types';
-import { btn, btnSmall, card, input, kelvin, labelRow, stLine, Switch, titleBtn } from './ui';
+import { btn, btnSmall, card, kelvin, labelRow, stLine, Switch, titleBtn } from './ui';
 import { PresetPanel } from './PresetPanel';
 import { FxOptionsFields, fxOptions, noFxSettings, strobeSeconds } from './FxOptionsFields';
 import type { FxSettings } from './FxOptionsFields';
@@ -13,8 +13,6 @@ type Panel = 'presets' | 'set' | 'fun' | null;
 export function GroupCard({ g }: { g: Group }) {
   const { lights, isOpen, toggleOpen, setGroupLights, powerGroup } = useApp();
   const [panel, setPanel] = useState<Panel>(null);
-  const [fade, setFade] = useState('');
-  const fadeSeconds = fade.trim() === '' ? undefined : Math.min(7200, Math.max(0, Number(fade)));
   const ms = lights.filter((l) => g.members.includes(l.mac));
   const gc = groupColor(g.members, lights);
   const open = isOpen('g:' + g.id);
@@ -41,10 +39,10 @@ export function GroupCard({ g }: { g: Group }) {
           <p className={stLine}>{plural(ms.length)}</p>
         </div>
         <div className="flex gap-2">
-          <button className={btn} onClick={() => powerGroup(g, true, fadeSeconds)}>
+          <button className={btn} onClick={() => powerGroup(g, true)}>
             On
           </button>
-          <button className={btn} onClick={() => powerGroup(g, false, fadeSeconds)}>
+          <button className={btn} onClick={() => powerGroup(g, false)}>
             Off
           </button>
         </div>
@@ -52,18 +50,6 @@ export function GroupCard({ g }: { g: Group }) {
 
       {open && (
         <>
-          <label className={labelRow}>
-            Fade for on and off (seconds, blank uses Settings)
-            <input
-              type="number"
-              min={0}
-              max={7200}
-              step={0.1}
-              className={input}
-              value={fade}
-              onChange={(e) => setFade(e.target.value)}
-            />
-          </label>
           <label className={labelRow}>Brightness</label>
           <input
             type="range"

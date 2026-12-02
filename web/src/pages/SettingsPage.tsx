@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useApp } from '../context';
+import { useAuth } from '../auth';
+import { Link } from 'react-router-dom';
 import { useDisplay } from '../display';
 import { plural } from '../constants';
 import { APP_ICONS, APP_ICON_LABELS, DEFAULT_LABEL, LABEL_MAX, brandLabel, iconFromFile, updateBranding, useBranding, type AppIcon } from '../branding';
@@ -86,8 +88,9 @@ function problem(f: Form): string | null {
 
 export function SettingsPage() {
   const { loaded } = useApp();
+  const { user } = useAuth();
   if (!loaded) return <p className="text-mut">Loading settings&hellip;</p>;
-  return <SettingsForm />;
+  return <>{user?.role === 'admin' && <div className="mb-4 flex justify-end"><Link className={btnSmall} to="/global-presets">Manage global presets</Link></div>}<SettingsForm /></>;
 }
 
 function SettingsForm() {
@@ -705,7 +708,7 @@ function DisplayCard() {
   const { showIps, hour24, update } = useDisplay();
   return <section className={card} aria-label="Display preferences">
     <h2 className="text-lg font-semibold">Display</h2>
-    <p className="text-mut">These settings are remembered on this browser.</p>
+    <p className="text-mut">These settings are saved to your account.</p>
     <label className="flex items-center justify-between gap-2">
       Show light IP addresses on cards
       <Switch checked={showIps} onChange={(v) => update({ showIps: v })} label="Show light IP addresses on cards" />
@@ -786,7 +789,7 @@ function GroupsCard() {
             </div>
             <div className="flex items-center justify-between gap-3 text-[.9rem]">
               <span>
-                Hide from Lights page <small className="text-mut">(still works in schedules)</small>
+                Hide from Groups page and Dashboard <small className="text-mut">(still works in schedules)</small>
               </span>
               <Switch small checked={!!g.hidden} onChange={(hidden) => editGroup(g.id, (x) => ({ ...x, hidden }))} label={`Hide group ${g.name}`} />
             </div>

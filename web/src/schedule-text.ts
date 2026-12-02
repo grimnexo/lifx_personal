@@ -47,7 +47,7 @@ export function nextText(s: Schedule, settings: Settings, hour24 = true): string
     // Preserve the wall-clock time and date in the server's ISO timestamp.
     const date = new Date(s.next.slice(0, 10) + 'T00:00:00Z');
     const day = date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-    return 'Next: ' + day + ', ' + formatClock(s.next.slice(11, 16), hour24) + ' (server)';
+    return 'Next: ' + day + ', ' + formatClock(s.next.slice(11, 16), hour24);
   }
   return s.when.type !== 'time' && settings.lat == null ? 'Set your location in Settings' : 'No upcoming run';
 }

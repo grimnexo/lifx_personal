@@ -18,6 +18,8 @@ export interface Light {
   b: number;
   k: number;
   fx: FxKind | 'pattern' | null;
+  scene?: { id: string; name: string; kind: 'static' | 'pattern' } | null;
+  pattern?: { id: string | null; name: string } | null;
 }
 
 export interface LightSnap {
@@ -34,6 +36,17 @@ export interface Preset {
   name: string;
   lights: Record<string, LightSnap>;
   hidden?: boolean;
+}
+
+// Global presets are reusable on any individual light, unlike group snapshots.
+export interface GlobalPreset {
+  id: string;
+  name: string;
+  h: number;
+  s: number;
+  k: number;
+  b: number | null;
+  power: 'keep' | 'on' | 'off';
 }
 
 export interface PatternStep {
@@ -76,12 +89,6 @@ export interface Action {
   fade?: number;
 }
 
-export interface Room {
-  id: string;
-  name: string;
-  lights: string[];
-}
-
 export interface ScenePattern {
   pattern: string;
   lights: string[];
@@ -95,7 +102,7 @@ export interface Scene {
 }
 
 export interface Favorite {
-  type: 'light' | 'group' | 'room' | 'scene';
+  type: 'light' | 'group' | 'scene';
   id: string;
 }
 
@@ -146,9 +153,9 @@ export interface AppState {
   lights: Light[];
   groups: Group[];
   schedules: Schedule[];
-  rooms: Room[];
   scenes: Scene[];
   patterns: Pattern[];
+  global_presets: GlobalPreset[];
   favorites: Favorite[];
   sun: Sun | null;
   server_time?: { epoch: number; utc_offset: number; hms: string };

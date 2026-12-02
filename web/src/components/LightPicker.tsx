@@ -1,23 +1,23 @@
-import type { Light, Room } from '../types';
+import type { Light, Group } from '../types';
 import { btnSmall } from './ui';
 
 export function LightPicker({
   lights,
-  rooms,
+  groups: sourceGroups,
   selected,
   locked = new Set<string>(),
   onChange,
 }: {
   lights: Light[];
-  rooms: Room[];
+  groups: Group[];
   selected: Set<string>;
   locked?: Set<string>;
   onChange: (next: Set<string>) => void;
 }) {
-  const inRoom = new Set(rooms.flatMap((r) => r.lights));
+  const inGroup = new Set(sourceGroups.flatMap((g) => g.members));
   const groups = [
-    ...rooms.map((r) => ({ id: r.id, name: r.name, lights: lights.filter((l) => r.lights.includes(l.mac)) })),
-    { id: '', name: 'No room', lights: lights.filter((l) => !inRoom.has(l.mac)) },
+    ...sourceGroups.map((g) => ({ id: g.id, name: g.name, lights: lights.filter((l) => g.members.includes(l.mac)) })),
+    { id: '', name: 'Ungrouped lights', lights: lights.filter((l) => !inGroup.has(l.mac)) },
   ].filter((g) => g.lights.length > 0);
 
   function setMany(macs: string[], on: boolean) {

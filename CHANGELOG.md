@@ -4,7 +4,23 @@ Each release lists what changed and which files were updated. Newest first.
 
 Versions use `MAJOR.MINOR.PATCH`: MAJOR for changes that break `config.json` or the API, MINOR for new features, PATCH for fixes. The version is set in `hl_lifx_control.py` (`VERSION`) and shown in Settings.
 
-## Unreleased — upstream 2.0.1 integration
+## Unreleased — household usability and native-only deployment
+
+- Dashboard favorites offer per-account List, Cards (Small), Cards (Large, default), and Grid views with responsive sizing and full, wrapping names. Change the layout directly from the dashboard or Profile; administrators can set it for other accounts.
+- User creation and editing use a responsive popup with custom dropdowns and appearance swatches.
+- Dashboard scene favorites now toggle on and off, restoring each still-controlled light to its pre-scene color, brightness and power state. Active state is synchronized across devices; offline restorations can be retried.
+- Add administrator-managed global light presets for reusable white temperatures or colors, optional brightness and power behavior; any signed-in user can apply them to an individual light.
+- Move Patterns to a dedicated searchable, sortable page with color previews and a larger create/edit modal. Existing scene references retain their pattern IDs.
+- Patterns are accessible directly from the account dropdown, mobile More menu, and Scenes page through a dedicated page. Light cards show the current pattern step color and active scene/pattern names, with per-light Stop scene restoring pre-scene color, brightness, white temperature, and power. Recalling the same scene preserves the original restore point; manual overrides clear attribution. Scene patterns turn on reachable lights when needed and restore the original state when stopped or expired.
+- Group presets now have a modal editor for per-light power, color/white, brightness, bulk configuration and optional temporary live preview. Editing preserves the preset ID used by schedules.
+- Administrator account management, role migration, account preferences, password/PIN resets and session revocation.
+- Renewable one-year HttpOnly sessions for trusted household devices.
+- Convert Rooms to Groups and remap favorites; preserve existing groups, presets, and schedules.
+- Global All On/Off, compact Lights page, primary Groups navigation, dedicated secondary Scenes page, and persistent individual color highlights.
+- Remove per-card fades in favor of global defaults; keep scheduled overrides.
+- Remove container deployment, associated tests and CI checks; native installation remains supported.
+
+## Previous unreleased — upstream 2.0.1 integration
 
 ### React feature parity
 - Routine editor with additional steps, fade overrides, running progress and Stop controls; server time and per-browser 12/24-hour display.
