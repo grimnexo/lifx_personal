@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../auth';
+import { api } from '../api';
 import { useApp } from '../context';
 import { hueSat, lightHex } from '../color';
 import { reorderSubset } from '../order';
@@ -18,10 +19,16 @@ export function GlobalPresetsPage() {
 }
 
 function GlobalPresetsManager() {
-  const { globalPresets, loaded, saveGlobalPresets, ask } = useApp();
+  const { globalPresets, loaded, saveGlobalPresets, ask, refresh } = useApp();
   const [editor, setEditor] = useState<GlobalPreset | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  async function importStandard() {
+    setBusy(true); setError('');
+    const r = await api('admin/global-presets/standard', 'POST');
+    if (!r.ok) setError(r.error ?? 'Import failed');
+    await refresh(); setBusy(false);
+  }
   async function save(next: GlobalPreset[]) {
     if (busy) return false;
     setBusy(true); setError('');
@@ -33,6 +40,7 @@ function GlobalPresetsManager() {
   return <>
     <PageTitle title="Global Presets" subtitle="Shared color and white-temperature presets that any user can apply to an individual light.">
       <button className={btnPrimary} type="button" disabled={!loaded || busy} onClick={() => setEditor('new')}>New preset</button>
+      <button className={btnSmall} type="button" disabled={!loaded || busy} onClick={() => void importStandard()}>Add standard presets</button>
     </PageTitle>
     {error && <p role="alert" className="text-danger">{error}</p>}
     {!loaded ? <p className="text-mut">Loading presets…</p> : !globalPresets.length ? <p className="text-mut">No global presets yet. Create a common color or white setting to get started.</p> : <Sortable ids={globalPresets.map((p) => p.id)} className="grid gap-3" onCommit={(ids) => { if (!busy) void save(reorderSubset(globalPresets, ids)); }}>
