@@ -58,17 +58,11 @@ The web app has a dashboard (tap the app title), Lights, Groups, Schedules, Scen
 
 ## Optional external API and starter library
 
-In Settings → Application, administrators can set the server-wide browser tab title and enable the external API. The browser UI continues to work independently of the external API toggle.
+In Settings → Admin, administrators can set the server-wide browser tab title and enable the external API. The browser UI continues to work independently of the external API toggle.
 
-Generate an independent random API token with:
+Enable the external API under Settings → Admin. In User Management, create a service account and issue a scoped token. Copy the token when shown; only its hash is stored. Tokens can expire or be revoked individually, and disabling an account suspends every associated token. No server restart is needed.
 
-```bash
-python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-Supply this value as the `LIFX_API_TOKEN` environment variable to the backend process (for example, export it in the shell used to start the native service). Keep the token outside source control. Restart the backend after changing its environment. Enable the external API in the admin settings; both a valid token and the toggle are required. Disable the toggle to immediately reject external requests. Rotate the token by replacing the environment value and restarting.
-
-Use `Authorization: Bearer <token>` with `GET /api/v1/state` to discover IDs. External clients may POST to `/api/v1/light/<id>`, `/api/v1/group/<id>`, `/api/v1/all`, `/api/v1/scene/<id>/apply`, `/api/v1/pattern/<id>/apply`, `/api/v1/stop-lights`, or `/api/v1/light/<id>/global-preset/<preset-id>`. Pattern and stop requests take a JSON object containing a `lights` array of MAC IDs. Control requests take any of power, h, s, b, k, and transition (seconds). The API does not grant access to accounts or settings; browser session tokens are not external API tokens. Commands are optimistic UDP requests, not guaranteed device acknowledgments. Use the trusted LAN or secure private transport; never expose this HTTP server directly to the internet.
+Use `Authorization: Bearer <token>` with `GET /api/v1/state` to discover IDs. Dedicated GET collections and item routes are available for lights, groups, scenes, patterns, global-presets and schedules. Collections support `?search=...`; lights also support `?online=true`. `GET /api/v1/capabilities` returns the token scopes. Read operations require `read`; control operations require the corresponding scope. External clients may POST to `/api/v1/light/<id>`, `/api/v1/group/<id>`, `/api/v1/all`, `/api/v1/scene/<id>/apply`, `/api/v1/pattern/<id>/apply`, `/api/v1/stop-lights`, or `/api/v1/light/<id>/global-preset/<preset-id>`. Pattern and stop requests take a JSON object containing a `lights` array of MAC IDs. Control requests take any of power, h, s, b, k, and transition (seconds). The API does not grant access to accounts or settings; browser session tokens are not external API tokens. Commands are optimistic UDP requests, not guaranteed device acknowledgments. Use the trusted LAN or secure private transport; never expose this HTTP server directly to the internet.
 
 Help / Docs is available from the user menu and mobile More menu. Standard patterns and global presets are included in new libraries; existing installations can import missing entries using the Add standard patterns/presets buttons without replacing custom entries. All starter entries are editable and removable; nothing runs automatically.
 
