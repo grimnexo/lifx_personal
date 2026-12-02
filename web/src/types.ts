@@ -131,6 +131,8 @@ export interface LightIp {
 }
 
 export interface Settings {
+  page_title?: string;
+  external_api_enabled?: boolean;
   broadcast: string;
   ips: LightIp[];
   scan: string[];

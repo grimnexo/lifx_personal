@@ -56,6 +56,30 @@ The Vite dev server (usually `http://localhost:5173`) proxies `/api` to `http://
 
 The web app has a dashboard (tap the app title), Lights, Groups, Schedules, Scenes, Devices, Profile, Settings, and administrator-only User Management. Global All On/Off is available on every signed-in page. On mobile the bottom tabs are Lights, Groups, Schedules, and More.
 
+## Optional external API and starter library
+
+In Settings → Admin, administrators can set the server-wide browser tab title and enable the external API. The browser UI continues to work independently of the external API toggle.
+
+Enable the external API under Settings → Admin. In User Management, create a service account and issue a scoped token. Copy the token when shown; only its hash is stored. Tokens can expire or be revoked individually, and disabling an account suspends every associated token. No server restart is needed.
+
+Use `Authorization: Bearer <token>` with `GET /api/v1/state` to discover IDs. Dedicated GET collections and item routes are available for lights, groups, scenes, patterns, global-presets and schedules. Collections support `?search=...`; lights also support `?online=true`. `GET /api/v1/capabilities` returns the token scopes. Read operations require `read`; control operations require the corresponding scope. External clients may POST to `/api/v1/light/<id>`, `/api/v1/group/<id>`, `/api/v1/all`, `/api/v1/scene/<id>/apply`, `/api/v1/pattern/<id>/apply`, `/api/v1/stop-lights`, or `/api/v1/light/<id>/global-preset/<preset-id>`. Pattern and stop requests take a JSON object containing a `lights` array of MAC IDs. Control requests take any of power, h, s, b, k, and transition (seconds). The API does not grant access to accounts or settings; browser session tokens are not external API tokens. Commands are optimistic UDP requests, not guaranteed device acknowledgments. Use the trusted LAN or secure private transport; never expose this HTTP server directly to the internet.
+
+Help / Docs is available from the user menu and mobile More menu. Standard patterns and global presets are included in new libraries; existing installations can import missing entries using the Add standard patterns/presets buttons without replacing custom entries. All starter entries are editable and removable; nothing runs automatically.
+
+### Command line client
+
+Install the standalone CLI for your Linux/WSL user:
+
+```bash
+bash install-cli.sh
+export PATH="$HOME/.local/bin:$PATH"
+lifx check
+lifx help
+```
+
+The installer prompts for the backend URL and a service account token and saves private credentials outside the repository. See [CLI.md](CLI.md) for commands, examples, credential management, troubleshooting, updates and removal.
+
+
 ## Accounts and sign-in
 
 Use `./manage.sh install` to create the initial administrator account with a password you choose. Wrapper-managed installs never create a default development account. Existing installations automatically promote the first account to administrator. Create or manage additional accounts under User Management. Each user can sign in with their password or, once set, a 4 to 8 digit PIN. Five failed attempts lock that username for one minute.
@@ -64,7 +88,7 @@ Sessions are stored as token hashes in SQLite and survive service restarts and b
 
 The machine must be on the same network (same subnet or VLAN) as the lights. Allow inbound UDP through the firewall (the lights reply to the service's UDP socket). WSL needs working LAN connectivity for broadcast discovery.
 
-Every `/api` call except sign-in requires a session cookie. Do not expose the port to the internet.
+The internal API requires a browser session except sign-in; `/api/v1` instead requires a scoped service token. Do not expose the port to the internet.
 
 ## How it works
 

@@ -6,6 +6,7 @@ import { DEFAULT_FAVORITES_VIEW, FAVORITES_VIEW_OPTIONS, normalizeFavoritesView 
 import { ACCENTS, ACCENT_INFO, PALETTES, PALETTE_INFO, SCHEMES, LAYOUTS, CONTRASTS, TEXT_SIZES, MOTIONS, DEFAULT_APPEARANCE, type Appearance } from '../theme';
 import { PageTitle, Field, Modal, Switch, btnPrimary, btnDanger, btnSmall, card, input, grid } from '../components/ui';
 
+import { ServiceAccounts } from '../components/ServiceAccounts';
 import { VisualSelect, type VisualOption } from '../components/VisualSelect';
 
 type Form = Omit<User, 'id' | 'hasPin'> & { password: string; clearPin: boolean };
@@ -75,7 +76,7 @@ function Management({ currentId }: { currentId: string }) {
     setMsg(kind === 'delete' ? 'Account deleted.' : 'Sessions revoked.'); await reload();
   }
   return <>
-    <PageTitle title="User Management" subtitle="Create household accounts, manage preferences and revoke access.">
+    <PageTitle title="User Management" subtitle="Manage household users, service accounts and API credentials.">
       <button className={btnPrimary} disabled={busy} onClick={() => choose()}>Add user</button>
     </PageTitle>
     {selected === null && error && <p role="alert" className="text-danger">{error}</p>}
@@ -91,6 +92,7 @@ function Management({ currentId }: { currentId: string }) {
         </div>}
       </section>)}
     </div>
+    <ServiceAccounts />
     {selected !== null && <Modal open wide onClose={closeEditor} onCancel={closeEditor} labelledBy="userEditorTitle">
       <form className="grid gap-5" onSubmit={save}>
         <div className="flex items-start justify-between gap-3">

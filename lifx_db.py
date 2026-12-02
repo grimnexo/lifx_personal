@@ -3,6 +3,7 @@
 Standard library only. The database file is lifx.db beside hl_lifx_control.py."""
 import hashlib, json, sqlite3, threading, time, secrets
 from pathlib import Path
+from lifx_service_accounts import SERVICE_SCHEMA, ServiceAccountStore
 
 LIST_KEYS = ('groups', 'schedules', 'scenes', 'favorites', 'patterns', 'global_presets')
 SESSION_SECONDS = 365 * 24 * 3600
@@ -29,7 +30,8 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('admin', 'member')),
     show_ips INTEGER NOT NULL DEFAULT 0,
     hour24 INTEGER NOT NULL DEFAULT 1,
-    favorites_view TEXT NOT NULL DEFAULT 'large' CHECK(favorites_view IN ('list', 'small', 'large', 'grid'))
+    favorites_view TEXT NOT NULL DEFAULT 'large' CHECK(favorites_view IN ('list', 'small', 'large', 'grid')),
+    navigation_links TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -41,14 +43,15 @@ CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 
 UPSERT_DATA = ('INSERT INTO app_data (key, value) VALUES (?, ?) '
                'ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-UPSERT_USER = ('INSERT INTO users (id, username, name, theme, accent, palette, layout, contrast, text_size, motion, password, pin, role, show_ips, hour24, favorites_view) '
-               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+UPSERT_USER = ('INSERT INTO users (id, username, name, theme, accent, palette, layout, contrast, text_size, motion, password, pin, role, show_ips, hour24, favorites_view, navigation_links) '
+               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
                'ON CONFLICT(id) DO UPDATE SET name = excluded.name, theme = excluded.theme, '
                'accent = excluded.accent, palette = excluded.palette, layout = excluded.layout, contrast = excluded.contrast, text_size = excluded.text_size, '
                'motion = excluded.motion, password = excluded.password, pin = excluded.pin, '
-               'show_ips = excluded.show_ips, hour24 = excluded.hour24, favorites_view = excluded.favorites_view')
+               'show_ips = excluded.show_ips, hour24 = excluded.hour24, favorites_view = excluded.favorites_view, navigation_links = excluded.navigation_links')
 
 USER_MIGRATIONS = {
+    'navigation_links': "TEXT NOT NULL DEFAULT '[]'",
     'palette': "TEXT NOT NULL DEFAULT 'default'",
     'layout': "TEXT NOT NULL DEFAULT 'top'",
     'contrast': "TEXT NOT NULL DEFAULT 'standard'",
@@ -70,7 +73,7 @@ def _user(row):
         return None
     return {'id': row['id'], 'username': row['username'], 'name': row['name'], 'theme': row['theme'],
             'accent': row['accent'], 'palette': row['palette'], 'layout': row['layout'], 'contrast': row['contrast'], 'textSize': row['text_size'],
-            'motion': row['motion'], 'role': row['role'], 'showIps': bool(row['show_ips']), 'hour24': bool(row['hour24']), 'favoritesView': row['favorites_view'], 'password': json.loads(row['password']),
+            'motion': row['motion'], 'role': row['role'], 'showIps': bool(row['show_ips']), 'hour24': bool(row['hour24']), 'favoritesView': row['favorites_view'], 'navigationLinks': json.loads(row['navigation_links']), 'password': json.loads(row['password']),
             'pin': json.loads(row['pin']) if row['pin'] else None}
 
 
@@ -78,15 +81,15 @@ def _user_values(u):
     return (u['id'], u['username'], u['name'], u.get('theme', 'auto'), u.get('accent', 'blue'),
             u.get('palette', 'default'), u.get('layout', 'top'), u.get('contrast', 'standard'),
             u.get('textSize', 'default'), u.get('motion', 'system'),
-            json.dumps(u['password']), json.dumps(u['pin']) if u.get('pin') else None, u.get('role', 'member'), int(u.get('showIps', False)), int(u.get('hour24', True)), u.get('favoritesView', 'large'))
+            json.dumps(u['password']), json.dumps(u['pin']) if u.get('pin') else None, u.get('role', 'member'), int(u.get('showIps', False)), int(u.get('hour24', True)), u.get('favoritesView', 'large'), json.dumps(u.get('navigationLinks', [])))
 
 
-class Store:
+class Store(ServiceAccountStore):
     def __init__(self, path):
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute('PRAGMA foreign_keys = ON')
-        self.conn.executescript(SCHEMA)
+        self.conn.executescript(SCHEMA + SERVICE_SCHEMA)
         have = {row['name'] for row in self.conn.execute('PRAGMA table_info(users)')}
         for column, decl in USER_MIGRATIONS.items():
             if column not in have:

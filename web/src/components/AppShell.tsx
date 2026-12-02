@@ -11,10 +11,17 @@ import { btnSmall, btnDanger } from './ui';
 import { ScheduleDialog } from './ScheduleDialog';
 import { UserMenu } from './UserMenu';
 
-const sections: { to: string; label: string; end: boolean; icon: IconName }[] = [
+const coreSections: { to: string; label: string; end: boolean; icon: IconName }[] = [
   { to: '/lights', label: 'Lights', end: false, icon: 'lights' },
   { to: '/groups', label: 'Groups', end: false, icon: 'groups' },
   { to: '/schedules', label: 'Schedules', end: false, icon: 'schedules' },
+];
+
+const optionalSections: typeof coreSections = [
+  { to: '/users', label: 'Users', end: false, icon: 'groups' },
+  { to: '/scenes', label: 'Scenes', end: false, icon: 'spark' },
+  { to: '/patterns', label: 'Patterns', end: false, icon: 'bolt' },
+  { to: '/devices', label: 'Devices', end: false, icon: 'devices' },
 ];
 
 const mobileTabs = [
@@ -29,6 +36,7 @@ const moreLinks = [
   { to: '/devices', label: 'All Devices' },
   { to: '/profile', label: 'Profile' },
   { to: '/settings', label: 'Settings' },
+  { to: '/help', label: 'Help / Docs' },
 ];
 
 const tabClass = ({ isActive }: { isActive: boolean }) =>
@@ -40,7 +48,10 @@ export function AppShell() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { user } = useAuth();
-  const { powerAll } = useApp();
+  const pinned = optionalSections.filter(l => user?.navigationLinks?.includes(l.to.slice(1)) && (l.to !== '/users' || user.role === 'admin'));
+  const sections = [...coreSections, ...pinned];
+  const { powerAll, settings } = useApp();
+  useEffect(() => { document.title = settings.page_title || 'LIFX Personal'; }, [settings.page_title]);
   const links = user?.role === 'admin' ? [...moreLinks, { to: '/global-presets', label: 'Global Presets' }, { to: '/users', label: 'User Management' }] : moreLinks;
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -118,8 +129,7 @@ export function AppShell() {
             ))}
           </ul>
           <div className="mt-auto grid gap-2">
-            <NavLink to="/scenes" className={btnSmall} title="Scenes">{collapsed ? <Icon name="spark" /> : 'Scenes'}</NavLink>
-            <UserMenu align="left" drop="up" block={!collapsed} compact={collapsed} />
+            <UserMenu align="left" drop="up" block={!collapsed} compact={collapsed} hiddenLinks={pinned.map(l => l.to)} />
           </div>
         </nav>
       )}
@@ -133,7 +143,7 @@ export function AppShell() {
             <BrandTile icon={branding.icon} customIcon={branding.customIcon} />
             <span className="max-w-[110px] truncate sm:max-w-none">{name}</span>
           </NavLink>
-          <ul className={`m-0 hidden list-none gap-1 p-0 ${sidebar ? '' : 'md:flex'}`}>
+          <ul className={`m-0 hidden flex-wrap list-none gap-1 p-0 ${sidebar ? '' : 'md:flex'}`}>
             {sections.map((l) => (
               <li key={l.to}>
                 <NavLink
@@ -153,7 +163,8 @@ export function AppShell() {
           <div className="ml-auto flex items-center gap-2">
             <button type="button" className={btnSmall} onClick={() => powerAll(true)}>All On</button>
             <button type="button" className={btnDanger + ' !px-2.5 !py-1 !text-[.8rem]'} onClick={() => powerAll(false)}>All Off</button>
-            <UserMenu compact />
+            <div className={sidebar ? "hidden" : "hidden md:block"}><UserMenu compact hiddenLinks={pinned.map(l => l.to)} /></div>
+            <div className="md:hidden"><UserMenu compact hiddenLinks={optionalSections.map(l => l.to)} /></div>
           </div>
         </div>
       </nav>

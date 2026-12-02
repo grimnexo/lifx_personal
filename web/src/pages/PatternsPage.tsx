@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { api } from '../api';
 import { useApp } from '../context';
 import { lightHex } from '../color';
 import { reorderSubset } from '../order';
@@ -8,7 +9,7 @@ import { PageTitle, Sortable, btn, btnPrimary, btnSmall, card, input } from '../
 import type { Pattern } from '../types';
 
 export function PatternsPage() {
-  const { patterns, lights, groups, loaded, updatePatterns, startPattern, stopLights, ask } = useApp();
+  const { patterns, lights, groups, loaded, updatePatterns, startPattern, stopLights, ask, refresh } = useApp();
   const [editing, setEditing] = useState<Pattern | 'new' | null>(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'custom' | 'name' | 'steps'>('custom');
@@ -28,6 +29,12 @@ export function PatternsPage() {
     setBusy(false);
     if (!r.ok) setError(r.error ?? 'Could not save patterns.');
   }
+  async function importStandard() {
+    setBusy(true); setError('');
+    const r = await api('patterns/standard', 'POST');
+    if (!r.ok) setError(r.error ?? 'Import failed');
+    await refresh(); setBusy(false);
+  }
   function remove(p: Pattern) {
     ask('Delete pattern "' + p.name + '"? Scenes using it will skip it.', 'Delete pattern', () => { void persist(patterns.filter((x) => x.id !== p.id)); });
   }
@@ -44,7 +51,7 @@ export function PatternsPage() {
     </article>;
   }
   return <>
-    <PageTitle title="Patterns" subtitle="Create, organize and run reusable lighting sequences."><button type="button" className={btnPrimary} disabled={!loaded || busy} onClick={() => setEditing('new')}>New pattern</button></PageTitle>
+    <PageTitle title="Patterns" subtitle="Create, organize and run reusable lighting sequences."><button type="button" className={btnPrimary} disabled={!loaded || busy} onClick={() => setEditing('new')}>New pattern</button><button type="button" className={btnSmall} disabled={!loaded || busy} onClick={() => void importStandard()}>Add standard patterns</button></PageTitle>
     <div className="mb-4 flex flex-wrap gap-2">
       <input className={input + ' max-w-sm'} aria-label="Search patterns" placeholder="Search patterns" value={query} onChange={(e) => setQuery(e.target.value)} />
       <select className={input + ' !w-auto'} aria-label="Sort patterns" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}><option value="custom">Custom order</option><option value="name">Name</option><option value="steps">Step count</option></select>

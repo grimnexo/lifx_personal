@@ -2,6 +2,10 @@
 """hl_lifx_control: local LIFX controller. Speaks the LIFX LAN UDP protocol and serves a web UI + JSON API.
 Standard library only (Python 3.8+). See README.md."""
 import datetime as dt, hashlib, hmac, ipaddress, json, math, mimetypes, os, random, re, secrets, socket, sqlite3, struct, threading, time
+import html, sys
+import lifx_external_api
+from lifx_service_accounts import admin_route as service_admin_route
+from lifx_starters import STANDARD_PATTERNS, STANDARD_PRESETS, merge_starters
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from lifx_db import DATA_KEYS, LIST_KEYS, SESSION_SECONDS, Store, import_legacy_if_empty
@@ -37,7 +41,7 @@ def clean_light_ips(items):
 
 DEFAULT_WARM_PRESETS = [2000, 2700, 3500, 4000, 5000, 6500]
 db = {'settings': {'broadcast': '255.255.255.255', 'ips': [], 'poll': 3, 'transition': 0.5, 'scan': [], 'lat': None, 'lon': None, 'light_order': [], 'offline_after': None,
-                   'warm_presets': DEFAULT_WARM_PRESETS, 'favorite_colors': []}}
+                   'warm_presets': DEFAULT_WARM_PRESETS, 'favorite_colors': [], 'page_title': 'LIFX Personal', 'external_api_enabled': False}}
 db['settings'].update(store.get_data('settings', {}))
 db['settings']['ips'] = clean_light_ips(db['settings']['ips'])
 for _key in LIST_KEYS:
@@ -173,6 +177,11 @@ def clean_favorites(lst):
 
 db['scenes'] = clean_scenes(db['scenes'])
 db['patterns'] = clean_patterns(db['patterns'])
+# Seed only absent libraries; preserve intentionally empty and migrated collections.
+for _key, _starters in (('patterns', STANDARD_PATTERNS), ('global_presets', STANDARD_PRESETS)):
+    if store.get_data(_key, None) is None:
+        db[_key] = merge_starters(db[_key], _starters)
+        store.save_data({_key: db[_key]})
 
 
 PBKDF2_ROUNDS = 200_000
@@ -215,10 +224,20 @@ def appearance_of(u):
     return {k: u.get(k, APPEARANCE_DEFAULTS[k]) for k in APPEARANCE_OPTIONS}
 
 
+NAVIGATION_LINKS = ('users', 'scenes', 'patterns', 'devices')
+
+
+def clean_navigation_links(value, role):
+    if not isinstance(value, list) or any(not isinstance(x, str) or x not in NAVIGATION_LINKS for x in value):
+        raise ValueError('Unknown navigation link')
+    return [x for x in dict.fromkeys(value) if x != 'users' or role == 'admin']
+
+
 def public_user(u):
     return {'id': u['id'], 'username': u['username'], 'name': u['name'], **appearance_of(u),
             'hasPin': bool(u.get('pin')), 'role': u['role'],
-            'showIps': u.get('showIps', False), 'hour24': u.get('hour24', True)}
+            'showIps': u.get('showIps', False), 'hour24': u.get('hour24', True),
+            'navigationLinks': clean_navigation_links(u.get('navigationLinks', []), u['role'])}
 
 
 if store.user_count() == 0:
@@ -1066,6 +1085,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(b[key], bool):
                     return self.send_json({'ok': False, 'error': f'{key} must be a boolean'}, 400)
                 user[key] = b[key]
+        if 'navigationLinks' in b:
+            try:
+                user['navigationLinks'] = clean_navigation_links(b['navigationLinks'], user['role'])
+            except ValueError as exc:
+                return self.send_json({'ok': False, 'error': str(exc)}, 400)
         user['name'] = name
         user.update(appearance)
         if new_pw is not None:
@@ -1254,6 +1278,9 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             data = b'Web UI not built. Run: cd web && npm install && npm run build'
             return self.send_bytes(data, 'text/plain; charset=utf-8', 503)
+        if full == os.path.join(DIST, 'index.html'):
+            title = html.escape(str(db['settings'].get('page_title') or 'LIFX Personal'))
+            data = data.replace(b'<title>LIFX Personal</title>', ('<title>' + title + '</title>').encode('utf-8'))
         self.send_bytes(data, mimetypes.guess_type(full)[0] or 'application/octet-stream')
 
     def send_bytes(self, data, ctype, code=200):
@@ -1280,13 +1307,46 @@ class Handler(BaseHTTPRequestHandler):
         if not parts or parts[0] != 'api':
             return self.serve_web(path)
         b = {} if method == 'GET' else self.read_body()
+        if parts[1:2] == ['v1']:
+            return lifx_external_api.dispatch(self, parts, method, b, sys.modules[__name__])
         if parts[1:2] == ['auth']:
             return self.auth_route(path, method, b)
         user = self.session_user()
         if not user:
             return self.send_json({'ok': False, 'error': 'Not signed in'}, 401)
+        if parts[1:3] == ['admin', 'service-accounts']:
+            return service_admin_route(self, store, parts, method, b)
         if parts[1:3] == ['admin', 'users']:
             return self.manage_users(parts, method, b)
+        if path == '/api/admin/application' and method in ('GET', 'PUT'):
+            with store.lock:
+                actor = self.session_user()
+                if not actor or actor['role'] != 'admin':
+                    return self.send_json({'ok': False, 'error': 'Administrator access required'}, 403)
+                if method == 'PUT':
+                    title = b.get('page_title')
+                    enabled = b.get('external_api_enabled')
+                    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 80 or any(ord(x) < 32 for x in title) or not isinstance(enabled, bool):
+                        return self.send_json({'ok': False, 'error': 'Provide a title (1–80 characters) and API toggle'}, 400)
+                    updated = dict(db['settings'], page_title=title.strip(), external_api_enabled=enabled)
+                    store.save_data({'settings': updated})
+                    db['settings'].update(updated)
+                return self.send_json({'ok': True, 'page_title': db['settings']['page_title'], 'external_api_enabled': db['settings']['external_api_enabled'], 'service_accounts': len(store.list_service_accounts())})
+        if path in ('/api/patterns/standard', '/api/admin/global-presets/standard') and method == 'POST':
+            with store.lock:
+                actor = self.session_user()
+                if not actor or (path.startswith('/api/admin/') and actor['role'] != 'admin'):
+                    return self.send_json({'ok': False, 'error': 'Permission denied'}, 403)
+                key, starters = ('global_presets', STANDARD_PRESETS) if path.startswith('/api/admin/') else ('patterns', STANDARD_PATTERNS)
+                items = merge_starters(db[key], starters)
+                if key == 'global_presets':
+                    try:
+                        items = validate_global_presets(items)
+                    except ValueError as exc:
+                        return self.send_json({'ok': False, 'error': str(exc)}, 400)
+                store.save_data({key: items})
+                db[key] = items
+                return self.send_json({'ok': True, key: items})
         if path == '/api/admin/global-presets' and method == 'PUT':
             return self.save_global_presets(b)
         if path == '/api/account' and method == 'PUT':

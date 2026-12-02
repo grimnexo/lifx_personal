@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { ApplicationAdminCard } from '../components/ApplicationAdminCard';
 import { useApp } from '../context';
 import { useAuth } from '../auth';
 import { Link } from 'react-router-dom';
@@ -36,6 +37,7 @@ const TABS = [
   { id: 'groups', label: 'Groups' },
   { id: 'application', label: 'Application' },
   { id: 'display', label: 'Display' },
+  { id: 'admin', label: 'Admin' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -88,17 +90,18 @@ function problem(f: Form): string | null {
 
 export function SettingsPage() {
   const { loaded } = useApp();
-  const { user } = useAuth();
   if (!loaded) return <p className="text-mut">Loading settings&hellip;</p>;
-  return <>{user?.role === 'admin' && <div className="mb-4 flex justify-end"><Link className={btnSmall} to="/global-presets">Manage global presets</Link></div>}<SettingsForm /></>;
+  return <SettingsForm />;
 }
 
 function SettingsForm() {
+  const { user } = useAuth();
   const { settings, version, diag, lights, saveSettings, refresh } = useApp();
   const [saved, setSaved] = useState<Form>(() => toForm(settings));
   const [f, setF] = useState<Form>(saved);
   const [msg, setMsg] = useState<Msg | null>(null);
-  const [tab, setTab] = useState<TabId>('network');
+  const [selectedTab, setTab] = useState<TabId>('network');
+  const tab = selectedTab === 'admin' && user?.role !== 'admin' ? 'network' : selectedTab;
   const [customBroadcast, setCustomBroadcast] = useState(() => isCustomBroadcast(settings.broadcast));
   const dirty = JSON.stringify(f) !== JSON.stringify(saved);
 
@@ -143,7 +146,7 @@ function SettingsForm() {
     <>
       <PageTitle title="Settings" subtitle="How this server finds, refreshes and controls your lights." />
       <div role="tablist" aria-label="Settings categories" className="mb-5 flex flex-wrap gap-x-1 border-b border-line">
-        {TABS.map((t) => (
+        {TABS.filter(t => t.id !== 'admin' || user?.role === 'admin').map((t) => (
           <button
             key={t.id}
             type="button"
@@ -278,7 +281,8 @@ function SettingsForm() {
 
           {tab === 'groups' && <GroupsCard />}
           {tab === 'application' && <ApplicationCard />}
-          {tab === 'display' && <DisplayCard />}
+          {tab === 'admin' && user?.role === 'admin' && <><ApplicationAdminCard /><section className={card}><h2 className="text-lg font-semibold">Administration</h2><Link className={btnSmall} to="/users">Manage users and service accounts</Link><Link className={btnSmall} to="/global-presets">Manage global presets</Link><Link className={btnSmall} to="/help">Developer documentation</Link></section></>}
+          {tab === 'display' && <><DisplayCard /><NavigationCard /></>}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-3">
@@ -702,6 +706,29 @@ function LightAddressesCard() {
       )}
     </section>
   );
+}
+
+function NavigationCard() {
+  const { user, saveAccount } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const links = user?.navigationLinks ?? [];
+  const options = [{ id: 'users', label: 'Users' }, { id: 'scenes', label: 'Scenes' }, { id: 'patterns', label: 'Patterns' }, { id: 'devices', label: 'Devices' }].filter(l => l.id !== 'users' || user?.role === 'admin');
+  async function save(next: string[]) {
+    setBusy(true); setError('');
+    const r = await saveAccount({ navigationLinks: next });
+    if (!r.ok) setError(r.error ?? 'Could not save navigation.');
+    setBusy(false);
+  }
+  return <section className={card} aria-label="Navigation preferences">
+    <h2 className="text-lg font-semibold">Navigation</h2>
+    <p className="text-mut">Pin extra pages to your desktop navigation. Unpinned pages remain in the account menu. On mobile, all extra pages are in More.</p>
+    <fieldset disabled={busy} className="grid gap-3 border-0 p-0">
+      {options.map(l => <label key={l.id} className="flex items-center justify-between gap-2">{l.label}<Switch checked={links.includes(l.id)} label={'Pin ' + l.label} onChange={v => void save(v ? [...links, l.id] : links.filter(id => id !== l.id))} /></label>)}
+      <button type="button" className={btnSmall} disabled={!links.length} onClick={() => void save([])}>Reset to default</button>
+    </fieldset>
+    {error && <p role="alert" className="text-danger">{error}</p>}
+  </section>;
 }
 
 function DisplayCard() {
