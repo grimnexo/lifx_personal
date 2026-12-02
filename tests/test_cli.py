@@ -1,0 +1,47 @@
+import unittest
+from unittest.mock import Mock, patch
+from lifx_cli import Client, CliError, parser, execute, normalize_url
+
+
+class CliTests(unittest.TestCase):
+    def test_url(self):
+        self.assertEqual(normalize_url('http://localhost:8080'), 'http://localhost:8080/api/v1')
+        with self.assertRaises(CliError):
+            normalize_url('http://user:password@localhost:8080')
+
+    def test_resolve(self):
+        client = Client('http://localhost:8080', 'test')
+        client.collection = Mock(return_value=[{'mac': 'abc', 'label': 'Desk'}])
+        self.assertEqual(client.resolve('lights', 'desk'), 'abc')
+        self.assertEqual(client.resolve('lights', 'abc'), 'abc')
+        client.collection.return_value.append({'mac': 'def', 'label': 'Desk'})
+        with self.assertRaises(CliError):
+            client.resolve('lights', 'Desk')
+
+    def test_dry_run(self):
+        client = Mock()
+        client.resolve.return_value = 'abc'
+        with patch('lifx_cli.output') as output:
+            execute(parser().parse_args(['--dry-run', 'set', 'light', 'Desk', '--brightness', '25']), client)
+            client.request.assert_not_called()
+            self.assertEqual(output.call_args.args[0]['body'], {'b': 25})
+
+    def test_set_group(self):
+        client = Mock()
+        client.resolve.return_value = 'group1'
+        with patch('lifx_cli.output'):
+            execute(parser().parse_args(['set', 'group', 'Basement', '--power', 'on', '--brightness', '30']), client)
+        client.request.assert_called_once_with('group/group1', 'POST', {'b': 30, 'power': True})
+
+    def test_all_requires_confirmation(self):
+        client = Mock()
+        with self.assertRaises(CliError):
+            execute(parser().parse_args(['set', 'all', '--power', 'off']), client)
+        client.request.assert_not_called()
+
+    def test_pattern(self):
+        client = Mock()
+        client.resolve.side_effect = ['p1', 'abc', 'def']
+        with patch('lifx_cli.output'):
+            execute(parser().parse_args(['pattern', 'Aurora', '--lights', 'Desk', 'Lamp']), client)
+        client.request.assert_called_once_with('pattern/p1/apply', 'POST', {'lights': ['abc', 'def']})
