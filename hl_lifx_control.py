@@ -205,9 +205,10 @@ APPEARANCE_OPTIONS = {
     'contrast': ('standard', 'high'),
     'textSize': ('small', 'default', 'large'),
     'motion': ('system', 'reduce'),
+    'favoritesView': ('list', 'small', 'large', 'grid'),
 }
 APPEARANCE_DEFAULTS = {'theme': 'auto', 'accent': 'blue', 'palette': 'default', 'layout': 'top',
-                       'contrast': 'standard', 'textSize': 'default', 'motion': 'system'}
+                       'contrast': 'standard', 'textSize': 'default', 'motion': 'system', 'favoritesView': 'large'}
 
 
 def appearance_of(u):

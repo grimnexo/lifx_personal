@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { api } from './api';
 import { applyAppearance, normalizeAppearance, type Appearance } from './theme';
 import type { ApiResult } from './types';
+import type { FavoritesView } from './favorites-view';
 
 export interface User extends Appearance {
   id: string;
@@ -12,6 +13,7 @@ export interface User extends Appearance {
   role: 'admin' | 'member';
   showIps: boolean;
   hour24: boolean;
+  favoritesView: FavoritesView;
 }
 
 interface AuthCtx {

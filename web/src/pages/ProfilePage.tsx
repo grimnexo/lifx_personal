@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth, type User } from '../auth';
 import { ACCENTS, ACCENT_INFO, type Appearance } from '../theme';
+import { FAVORITES_VIEW_OPTIONS, normalizeFavoritesView } from '../favorites-view';
+import { VisualSelect } from '../components/VisualSelect';
 import { Badge, Field, PageTitle, btnPrimary, btnSmall, card, input } from '../components/ui';
 
 interface Msg {
@@ -82,7 +84,7 @@ function AppearanceCard({ user }: { user: User }) {
   const { saveAccount } = useAuth();
   const [msg, setMsg] = useState<Msg | null>(null);
 
-  const pick = async (body: Partial<Appearance>) => {
+  const pick = async (body: Partial<Appearance & Pick<User, 'favoritesView'>>) => {
     const r = await saveAccount(body);
     setMsg(r.ok ? null : { ok: false, text: r.error ?? 'Could not save.' });
   };
@@ -167,6 +169,7 @@ function AppearanceCard({ user }: { user: User }) {
         ]}
         onPick={(motion) => void pick({ motion })}
       />
+      <VisualSelect label="Dashboard favorites view" value={normalizeFavoritesView(user.favoritesView)} options={FAVORITES_VIEW_OPTIONS} onChange={(value) => void pick({ favoritesView: normalizeFavoritesView(value) })} />
       <Status msg={msg} />
     </section>
   );

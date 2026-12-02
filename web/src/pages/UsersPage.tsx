@@ -2,13 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth, type User } from '../auth';
 import { api } from '../api';
+import { DEFAULT_FAVORITES_VIEW, FAVORITES_VIEW_OPTIONS, normalizeFavoritesView } from '../favorites-view';
 import { ACCENTS, ACCENT_INFO, PALETTES, PALETTE_INFO, SCHEMES, LAYOUTS, CONTRASTS, TEXT_SIZES, MOTIONS, DEFAULT_APPEARANCE, type Appearance } from '../theme';
 import { PageTitle, Field, Modal, Switch, btnPrimary, btnDanger, btnSmall, card, input, grid } from '../components/ui';
 
 import { VisualSelect, type VisualOption } from '../components/VisualSelect';
 
 type Form = Omit<User, 'id' | 'hasPin'> & { password: string; clearPin: boolean };
-const blank: Form = { ...DEFAULT_APPEARANCE, username: '', name: '', role: 'member', password: '', clearPin: false, showIps: false, hour24: true };
+const blank: Form = { ...DEFAULT_APPEARANCE, username: '', name: '', role: 'member', password: '', clearPin: false, showIps: false, hour24: true, favoritesView: DEFAULT_FAVORITES_VIEW };
 const paletteColors: Record<Appearance['palette'], [string, string]> = {
   default: ['#f1f4f8', '#0f151c'], paper: ['#f7f1e6', '#1c1812'], mist: ['#e8f0f7', '#0e1624'],
   sage: ['#eef4ee', '#101a14'], dusk: ['#f1eef8', '#15111f'],
@@ -109,6 +110,7 @@ function Management({ currentId }: { currentId: string }) {
           <section className="grid content-start gap-3 rounded-xl border border-line p-3 sm:p-4">
             <h3 className="font-semibold">Account preferences</h3>
             {preferences.map(({ key, label, options }) => <VisualSelect key={key} label={label} value={form[key]} options={options} disabled={busy} onChange={(value) => setForm((old) => ({ ...old, [key]: value }))} />)}
+            <VisualSelect label="Favorites view" value={normalizeFavoritesView(form.favoritesView)} options={FAVORITES_VIEW_OPTIONS} disabled={busy} onChange={(value) => setForm((old) => ({ ...old, favoritesView: normalizeFavoritesView(value) }))} />
             <div className="flex items-center justify-between gap-2 text-sm">Show light IP addresses<Switch small checked={form.showIps} label="Show light IP addresses" onChange={(showIps) => setForm((old) => ({ ...old, showIps }))}/></div>
             <div className="flex items-center justify-between gap-2 text-sm">24-hour time<Switch small checked={form.hour24} label="24-hour time" onChange={(hour24) => setForm((old) => ({ ...old, hour24 }))}/></div>
           </section>

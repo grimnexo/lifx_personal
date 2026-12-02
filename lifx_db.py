@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS users (
     pin TEXT,
     role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('admin', 'member')),
     show_ips INTEGER NOT NULL DEFAULT 0,
-    hour24 INTEGER NOT NULL DEFAULT 1
+    hour24 INTEGER NOT NULL DEFAULT 1,
+    favorites_view TEXT NOT NULL DEFAULT 'large' CHECK(favorites_view IN ('list', 'small', 'large', 'grid'))
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -40,12 +41,12 @@ CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 
 UPSERT_DATA = ('INSERT INTO app_data (key, value) VALUES (?, ?) '
                'ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-UPSERT_USER = ('INSERT INTO users (id, username, name, theme, accent, palette, layout, contrast, text_size, motion, password, pin, role, show_ips, hour24) '
-               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+UPSERT_USER = ('INSERT INTO users (id, username, name, theme, accent, palette, layout, contrast, text_size, motion, password, pin, role, show_ips, hour24, favorites_view) '
+               'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
                'ON CONFLICT(id) DO UPDATE SET name = excluded.name, theme = excluded.theme, '
                'accent = excluded.accent, palette = excluded.palette, layout = excluded.layout, contrast = excluded.contrast, text_size = excluded.text_size, '
                'motion = excluded.motion, password = excluded.password, pin = excluded.pin, '
-               'show_ips = excluded.show_ips, hour24 = excluded.hour24')
+               'show_ips = excluded.show_ips, hour24 = excluded.hour24, favorites_view = excluded.favorites_view')
 
 USER_MIGRATIONS = {
     'palette': "TEXT NOT NULL DEFAULT 'default'",
@@ -56,6 +57,7 @@ USER_MIGRATIONS = {
     'role': "TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('admin', 'member'))",
     'show_ips': 'INTEGER NOT NULL DEFAULT 0',
     'hour24': 'INTEGER NOT NULL DEFAULT 1',
+    'favorites_view': "TEXT NOT NULL DEFAULT 'large' CHECK(favorites_view IN ('list', 'small', 'large', 'grid'))",
 }
 
 
@@ -68,7 +70,7 @@ def _user(row):
         return None
     return {'id': row['id'], 'username': row['username'], 'name': row['name'], 'theme': row['theme'],
             'accent': row['accent'], 'palette': row['palette'], 'layout': row['layout'], 'contrast': row['contrast'], 'textSize': row['text_size'],
-            'motion': row['motion'], 'role': row['role'], 'showIps': bool(row['show_ips']), 'hour24': bool(row['hour24']), 'password': json.loads(row['password']),
+            'motion': row['motion'], 'role': row['role'], 'showIps': bool(row['show_ips']), 'hour24': bool(row['hour24']), 'favoritesView': row['favorites_view'], 'password': json.loads(row['password']),
             'pin': json.loads(row['pin']) if row['pin'] else None}
 
 
@@ -76,7 +78,7 @@ def _user_values(u):
     return (u['id'], u['username'], u['name'], u.get('theme', 'auto'), u.get('accent', 'blue'),
             u.get('palette', 'default'), u.get('layout', 'top'), u.get('contrast', 'standard'),
             u.get('textSize', 'default'), u.get('motion', 'system'),
-            json.dumps(u['password']), json.dumps(u['pin']) if u.get('pin') else None, u.get('role', 'member'), int(u.get('showIps', False)), int(u.get('hour24', True)))
+            json.dumps(u['password']), json.dumps(u['pin']) if u.get('pin') else None, u.get('role', 'member'), int(u.get('showIps', False)), int(u.get('hour24', True)), u.get('favoritesView', 'large'))
 
 
 class Store:

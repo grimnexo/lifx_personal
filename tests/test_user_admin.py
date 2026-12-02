@@ -36,6 +36,31 @@ class RoleMigrationTests(unittest.TestCase):
             finally:
                 store.conn.close()
 
+    def test_favorites_view_migration_preserves_accounts_and_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = str(Path(tmp) / 'lifx.db')
+            conn = sqlite3.connect(path)
+            conn.executescript(SCHEMA.replace(",\n    favorites_view TEXT NOT NULL DEFAULT 'large' CHECK(favorites_view IN ('list', 'small', 'large', 'grid'))", ""))
+            conn.execute('INSERT INTO users (id,username,name,theme,accent,password,role) VALUES (?,?,?,?,?,?,?)',
+                         ('1', 'owner', 'Owner', 'dark', 'teal', json.dumps({}), 'admin'))
+            conn.commit()
+            conn.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.user_by_name('owner')['favoritesView'], 'large')
+                self.assertEqual(store.user_by_name('owner')['theme'], 'dark')
+                user = store.user_by_name('owner')
+                store.update_user(dict(user, favoritesView='grid'))
+                store.create_session('layout-token', user['id'], 9999999999)
+            finally:
+                store.conn.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.session_user('layout-token')['favoritesView'], 'grid')
+                self.assertEqual(store.session_user('layout-token')['role'], 'admin')
+            finally:
+                store.conn.close()
+
     def test_legacy_import_first_account_admin(self):
         store = Store(':memory:')
         try:
@@ -140,3 +165,31 @@ class AdminAPITests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(self.store.session_user('member-token')['accent'], 'rose')
         self.assertEqual(self.request('PUT', '/' + self.member['id'], {'theme': 'unknown'})[0], 400)
+
+    def test_favorites_view_is_per_account_and_validated(self):
+        uid = self.member['id']
+        self.assertEqual(self.store.user_by_id(uid)['favoritesView'], 'large')
+        for mode in ('list', 'small', 'large', 'grid'):
+            code, result = self.request('PUT', '/' + uid, {'favoritesView': mode})
+            self.assertEqual(code, 200)
+            self.assertEqual(result['user']['favoritesView'], mode)
+            self.assertEqual(self.store.session_user('member-token')['favoritesView'], mode)
+            self.assertEqual(self.store.session_user('owner-token')['favoritesView'], 'large')
+        self.assertEqual(self.request('PUT', '/' + uid, {'favoritesView': 'invalid'})[0], 400)
+        self.assertEqual(self.store.user_by_id(uid)['favoritesView'], 'grid')
+
+    def test_member_updates_own_favorites_layout_without_password(self):
+        handler = object.__new__(self.app.Handler)
+        handler.path = '/api/account'
+        handler.headers = {'Authorization': 'Bearer member-token'}
+        response = {}
+        handler.send_json = lambda obj, code=200, headers=(): response.update(body=obj, code=code)
+        handler.read_body = lambda: {'favoritesView': 'small'}
+        handler._route('PUT')
+        self.assertEqual(response['code'], 200)
+        self.assertEqual(response['body']['user']['favoritesView'], 'small')
+        self.assertEqual(self.store.session_user('member-token')['favoritesView'], 'small')
+        handler.read_body = lambda: {'favoritesView': 'invalid'}
+        handler._route('PUT')
+        self.assertEqual(response['code'], 400)
+        self.assertEqual(self.store.session_user('member-token')['favoritesView'], 'small')

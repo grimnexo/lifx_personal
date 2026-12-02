@@ -1,9 +1,19 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../context';
+import { useAuth } from '../auth';
+import { FAVORITES_VIEW_OPTIONS, normalizeFavoritesView, type FavoritesView } from '../favorites-view';
+import { VisualSelect } from './VisualSelect';
 import { groupColor, lightHex, lightStatus } from '../color';
 import { plural } from '../constants';
 import type { Favorite } from '../types';
 import { Modal, btnPrimary, btnSmall, lnk } from './ui';
+
+const layouts: Record<FavoritesView, { list: string; tile: string; swatch: string; name: string }> = {
+  list: { list: 'grid-cols-1 gap-2', tile: 'items-center gap-3 px-4 py-3', swatch: 'size-9', name: 'text-[.95rem]' },
+  small: { list: 'grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-2.5', tile: 'items-start gap-2.5 p-3', swatch: 'size-8', name: 'text-[.9rem]' },
+  large: { list: 'grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3', tile: 'items-center gap-4 p-4 min-h-24', swatch: 'size-12', name: 'text-[1.05rem]' },
+  grid: { list: 'grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3', tile: 'flex-col items-center justify-center gap-2 p-3 min-h-28 text-center', swatch: 'size-11', name: 'text-[.95rem]' },
+};
 
 interface Tile {
   key: string;
@@ -18,11 +28,32 @@ interface Tile {
 
 export function FavoritesBar() {
   const { favorites, lights, groups, scenes, setLight, powerGroup, toggleScene } = useApp();
+  const { user, saveAccount } = useAuth();
+  const view = normalizeFavoritesView(user?.favoritesView);
+  const layout = layouts[view];
+  const [savingView, setSavingView] = useState(false);
+  const savingViewRef = useRef(false);
+  const [viewError, setViewError] = useState('');
   const [editing, setEditing] = useState(false);
   const pendingRef = useRef(new Set<string>());
   const [pending, setPending] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+
+  async function changeView(value: string) {
+    const next = normalizeFavoritesView(value);
+    if (next === view || savingViewRef.current) return;
+    savingViewRef.current = true;
+    setSavingView(true);
+    setViewError('');
+    try {
+      const r = await saveAccount({ favoritesView: next });
+      if (!r.ok) setViewError(r.error ?? 'Could not save favorite layout.');
+    } finally {
+      savingViewRef.current = false;
+      setSavingView(false);
+    }
+  }
 
   async function changeScene(id: string, active: boolean) {
     if (pendingRef.current.has(id)) return;
@@ -96,13 +127,15 @@ export function FavoritesBar() {
         <h2 id="fav-head" className="m-0 text-[1.05rem] font-semibold">
           Favorites
         </h2>
-        {tiles.length > 0 && (
-          <button type="button" className={`${lnk} ml-auto`} onClick={() => setEditing(true)}>
-            Edit favorites
-          </button>
-        )}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="w-40 max-w-full">
+            <VisualSelect compact label="Favorites view" value={view} options={FAVORITES_VIEW_OPTIONS} disabled={savingView} onChange={(v) => { void changeView(v); }} />
+          </div>
+          {tiles.length > 0 && <button type="button" className={lnk} onClick={() => setEditing(true)}>Edit favorites</button>}
+        </div>
       </div>
 
+      {viewError && <p role="alert" className="mb-3 text-sm text-danger">{viewError}</p>}
       {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="mb-3 text-sm text-mut">{notice}</p>}
       {tiles.length === 0 ? (
@@ -113,25 +146,26 @@ export function FavoritesBar() {
           </button>
         </div>
       ) : (
-        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3 p-0">
+        <ul className={`m-0 grid list-none p-0 ${layout.list}`} data-favorites-view={view}>
           {tiles.map((t) => (
-            <li key={t.key}>
+            <li key={t.key} className="min-w-0">
               <button
                 type="button"
                 aria-pressed={t.on}
                 aria-busy={t.busy || undefined}
                 disabled={t.busy}
                 onClick={t.toggle}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-[var(--radius)] border bg-card p-3 text-left text-ink shadow-card hover:border-acc disabled:opacity-60 ${t.scene && t.on ? 'border-acc ring-1 ring-acc' : 'border-line'}`}
+                title={t.name}
+                className={`flex h-full w-full min-w-0 cursor-pointer rounded-[var(--radius)] border bg-card text-left text-ink shadow-card hover:border-acc focus-visible:outline-2 focus-visible:outline-acc disabled:opacity-60 ${layout.tile} ${t.scene && t.on ? 'border-acc ring-1 ring-acc' : 'border-line'}`}
               >
                 <span
                   aria-hidden="true"
-                  className="size-9 flex-none rounded-full border border-line"
+                  className={`${layout.swatch} flex-none rounded-full border border-line`}
                   style={{ background: t.color }}
                 />
-                <span className="grid min-w-0">
-                  <span className="truncate font-semibold">{t.name}</span>
-                  <span className="truncate text-[.8rem] text-mut">
+                <span className={`grid w-full min-w-0 gap-0.5 ${view === 'grid' ? '' : 'flex-1'} ${view === 'list' ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,auto)] sm:items-center sm:gap-4' : ''}`}>
+                  <span className={`whitespace-normal [overflow-wrap:anywhere] font-semibold leading-snug ${layout.name}`}>{t.name}</span>
+                  <span className={`whitespace-normal [overflow-wrap:anywhere] text-[.8rem] leading-snug text-mut ${view === 'list' ? 'sm:text-right' : ''}`}>
                     {t.busy ? 'Updating…' : t.scene ? (t.on ? 'Active · ' : 'Inactive · ') + t.sub : t.on ? `On \u00b7 ${t.sub}` : `Off \u00b7 ${t.sub}`}
                   </span>
                 </span>
@@ -160,7 +194,7 @@ function FavoritesDialog({ open, onClose }: { open: boolean; onClose: () => void
       <h2 id="favTitle" className="m-0 mb-1 text-xl font-semibold">
         Favorites
       </h2>
-      <p className="m-0 mb-4 text-[.9rem] text-mut">Choose what appears in the quick-control row at the top.</p>
+      <p className="m-0 mb-4 text-[.9rem] text-mut">Choose the lights, groups and scenes that appear in your dashboard favorites.</p>
       <div className="grid gap-4">
         <Choices title="Lights">
           {lights.map((l) => (

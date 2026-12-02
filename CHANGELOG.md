@@ -6,6 +6,8 @@ Versions use `MAJOR.MINOR.PATCH`: MAJOR for changes that break `config.json` or 
 
 ## Unreleased — household usability and native-only deployment
 
+- Dashboard favorites offer per-account List, Cards (Small), Cards (Large, default), and Grid views with responsive sizing and full, wrapping names. Change the layout directly from the dashboard or Profile; administrators can set it for other accounts.
+- User creation and editing use a responsive popup with custom dropdowns and appearance swatches.
 - Dashboard scene favorites now toggle on and off, restoring each still-controlled light to its pre-scene color, brightness and power state. Active state is synchronized across devices; offline restorations can be retried.
 - Add administrator-managed global light presets for reusable white temperatures or colors, optional brightness and power behavior; any signed-in user can apply them to an individual light.
 - Move Patterns to a dedicated searchable, sortable page with color previews and a larger create/edit modal. Existing scene references retain their pattern IDs.

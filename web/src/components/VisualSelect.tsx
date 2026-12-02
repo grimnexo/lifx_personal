@@ -15,8 +15,8 @@ function Swatches({ colors }: { colors?: readonly string[] }) {
   </span>;
 }
 
-export function VisualSelect({ label, value, options, onChange, disabled = false }: {
-  label: string; value: string; options: VisualOption[]; onChange: (value: string) => void; disabled?: boolean;
+export function VisualSelect({ label, value, options, onChange, disabled = false, compact = false }: {
+  label: string; value: string; options: VisualOption[]; onChange: (value: string) => void; disabled?: boolean; compact?: boolean;
 }) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -73,9 +73,9 @@ export function VisualSelect({ label, value, options, onChange, disabled = false
   return <div ref={root} className="relative grid gap-1.5" onBlur={(e) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false);
   }}>
-    <span id={id + '-label'} className="text-[.9rem] font-medium">{label}</span>
+    <span id={id + '-label'} className={compact ? 'sr-only' : 'text-[.9rem] font-medium'}>{label}</span>
     <button ref={trigger} type="button" disabled={disabled} aria-labelledby={id + '-label ' + id + '-value'} aria-haspopup="listbox" aria-expanded={shown} aria-controls={shown ? id + '-list' : undefined}
-      className={input + ' flex items-center gap-2 text-left hover:border-acc disabled:opacity-50'}
+      className={input + ' flex items-center gap-2 text-left hover:border-acc disabled:opacity-50' + (compact ? ' !py-1.5 text-[.85rem]' : '')}
       onClick={() => shown ? close() : show()} onKeyDown={(e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); show(); }
       }}>
@@ -83,7 +83,7 @@ export function VisualSelect({ label, value, options, onChange, disabled = false
       <span aria-hidden="true" className="text-mut">{shown ? '▴' : '▾'}</span>
     </button>
     {shown && <div ref={list} id={id + '-list'} role="listbox" aria-labelledby={id + '-label'} aria-activedescendant={id + '-option-' + active} tabIndex={-1} onKeyDown={keys}
-      className="relative z-10 grid max-h-56 gap-0.5 overflow-y-auto rounded-[var(--radius)] border border-line bg-card p-1.5 shadow-card outline-none">
+      className={`z-20 grid max-h-56 gap-0.5 overflow-y-auto rounded-[var(--radius)] border border-line bg-card p-1.5 shadow-card outline-none ${compact ? 'absolute right-0 top-full mt-1 w-[min(240px,80vw)]' : 'relative'}`}>
       {options.map((option, i) => <div key={option.value} id={id + '-option-' + i} role="option" aria-selected={option.value === value} data-active={i === active}
         onPointerMove={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(i)}
         className={'flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-[.9rem] ' + (i === active ? 'bg-soft text-ink' : 'text-ink')}>
