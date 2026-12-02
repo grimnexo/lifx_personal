@@ -68,18 +68,17 @@ Help / Docs is available from the user menu and mobile More menu. Standard patte
 
 ### Command line client
 
-Use `python3 lifx_cli.py --help` for the dependency-free external API client. Set `LIFX_API_URL` (defaults to `http://localhost:8080/api/v1`) and `LIFX_API_TOKEN` in the client environment, or enter the token at the hidden interactive prompt.
+Install the standalone CLI for your Linux/WSL user:
 
 ```bash
-python3 lifx_cli.py check
-python3 lifx_cli.py list lights --online true
-python3 lifx_cli.py --dry-run set light "Desk Lamp" --brightness 25
-python3 lifx_cli.py set group "Basement" --power on --brightness 50
-python3 lifx_cli.py pattern "Aurora" --lights "Desk Lamp"
-python3 lifx_cli.py stop "Desk Lamp"
+bash install-cli.sh
+export PATH="$HOME/.local/bin:$PATH"
+lifx check
+lifx help
 ```
 
-Names are matched exactly, ignoring case, and ambiguous names are rejected. Global options precede the command. Use `--json` for JSON lists, `--ids` for literal IDs (including control-only tokens), and `--dry-run` to preview mutations. `set all` requires `--yes` for live changes. The CLI does not store credentials, follow redirects, or use ambient HTTP proxies. `check` is read-only and requires the read scope. Use only trusted LAN or secure private transport.
+The installer prompts for the backend URL and a service account token and saves private credentials outside the repository. See [CLI.md](CLI.md) for commands, examples, credential management, troubleshooting, updates and removal.
+
 
 ## Accounts and sign-in
 
