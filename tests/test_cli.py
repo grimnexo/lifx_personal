@@ -1,6 +1,9 @@
 import unittest
+import os
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
-from lifx_cli import Client, CliError, parser, execute, normalize_url
+from lifx_cli import Client, CliError, parser, execute, normalize_url, save_config, load_config, credentials, config_path, main
 
 
 class CliTests(unittest.TestCase):
@@ -45,3 +48,24 @@ class CliTests(unittest.TestCase):
         with patch('lifx_cli.output'):
             execute(parser().parse_args(['pattern', 'Aurora', '--lights', 'Desk', 'Lamp']), client)
         client.request.assert_called_once_with('pattern/p1/apply', 'POST', {'lights': ['abc', 'def']})
+
+
+    def test_config_private_and_url_bound(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'XDG_CONFIG_HOME': directory, 'LIFX_API_URL': '', 'LIFX_API_TOKEN': ''}):
+            save_config('http://localhost:8080', 'test-token')
+            self.assertEqual(load_config()['token'], 'test-token')
+            self.assertEqual(credentials()[2], 'saved config')
+            if os.name == 'posix':
+                self.assertEqual(config_path().stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(CliError):
+                credentials('http://other:8080')
+            with patch.dict(os.environ, {'LIFX_API_TOKEN': 'other-token'}):
+                self.assertEqual(credentials('http://other:8080')[1], 'other-token')
+
+    def test_help_examples_without_credentials(self):
+        with patch('lifx_cli.credentials', side_effect=AssertionError('Unexpected credential access')):
+            with self.assertRaises(SystemExit) as exc:
+                main(['help', 'set', 'light'])
+            self.assertEqual(exc.exception.code, 0)
+            self.assertEqual(main(['examples']), 0)
+            self.assertEqual(main([]), 0)
