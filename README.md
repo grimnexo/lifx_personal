@@ -56,6 +56,22 @@ The Vite dev server (usually `http://localhost:5173`) proxies `/api` to `http://
 
 The web app has a dashboard (tap the app title), Lights, Groups, Schedules, Scenes, Devices, Profile, Settings, and administrator-only User Management. Global All On/Off is available on every signed-in page. On mobile the bottom tabs are Lights, Groups, Schedules, and More.
 
+## Optional external API and starter library
+
+In Settings → Application, administrators can set the server-wide browser tab title and enable the external API. The browser UI continues to work independently of the external API toggle.
+
+Generate an independent random API token with:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Supply this value as the `LIFX_API_TOKEN` environment variable to the backend process (for example, export it in the shell used to start the native service). Keep the token outside source control. Restart the backend after changing its environment. Enable the external API in the admin settings; both a valid token and the toggle are required. Disable the toggle to immediately reject external requests. Rotate the token by replacing the environment value and restarting.
+
+Use `Authorization: Bearer <token>` with `GET /api/v1/state` to discover IDs. External clients may POST to `/api/v1/light/<id>`, `/api/v1/group/<id>`, `/api/v1/all`, `/api/v1/scene/<id>/apply`, `/api/v1/pattern/<id>/apply`, `/api/v1/stop-lights`, or `/api/v1/light/<id>/global-preset/<preset-id>`. Pattern and stop requests take a JSON object containing a `lights` array of MAC IDs. Control requests take any of power, h, s, b, k, and transition (seconds). The API does not grant access to accounts or settings; browser session tokens are not external API tokens. Commands are optimistic UDP requests, not guaranteed device acknowledgments. Use the trusted LAN or secure private transport; never expose this HTTP server directly to the internet.
+
+Help / Docs is available from the user menu and mobile More menu. Standard patterns and global presets are included in new libraries; existing installations can import missing entries using the Add standard patterns/presets buttons without replacing custom entries. All starter entries are editable and removable; nothing runs automatically.
+
 ## Accounts and sign-in
 
 Use `./manage.sh install` to create the initial administrator account with a password you choose. Wrapper-managed installs never create a default development account. Existing installations automatically promote the first account to administrator. Create or manage additional accounts under User Management. Each user can sign in with their password or, once set, a 4 to 8 digit PIN. Five failed attempts lock that username for one minute.
