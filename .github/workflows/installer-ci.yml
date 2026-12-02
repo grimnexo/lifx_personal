@@ -1,9 +1,9 @@
 name: Installer checks
 on:
   push:
-    paths: [manage.sh, scripts/**, tests/**, .gitattributes, .editorconfig, hl_lifx_control.py, lifx_db.py, web/**, .github/workflows/installer-ci.yml]
+    paths: [manage.sh, scripts/**, tests/**, .gitattributes, .editorconfig, hl_lifx_control.py, lifx_db.py, lifx_service_accounts.py, lifx_external_api.py, lifx_starters.py, web/**, .github/workflows/installer-ci.yml]
   pull_request:
-    paths: [manage.sh, scripts/**, tests/**, .gitattributes, .editorconfig, hl_lifx_control.py, lifx_db.py, web/**, .github/workflows/installer-ci.yml]
+    paths: [manage.sh, scripts/**, tests/**, .gitattributes, .editorconfig, hl_lifx_control.py, lifx_db.py, lifx_service_accounts.py, lifx_external_api.py, lifx_starters.py, web/**, .github/workflows/installer-ci.yml]
 jobs:
   test:
     runs-on: ubuntu-latest
