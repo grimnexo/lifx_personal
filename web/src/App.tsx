@@ -13,6 +13,7 @@ import { PatternsPage } from './pages/PatternsPage';
 import { GlobalPresetsPage } from './pages/GlobalPresetsPage';
 import { UsersPage } from './pages/UsersPage';
 import { SchedulesPage } from './pages/SchedulesPage';
+import { HelpPage } from './pages/HelpPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="schedules" element={<SchedulesPage />} />
         <Route path="devices" element={<DevicesPage />} />
         <Route path="profile" element={<ProfilePage />} />
+        <Route path="help" element={<HelpPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
