@@ -37,6 +37,7 @@ const TABS = [
   { id: 'groups', label: 'Groups' },
   { id: 'application', label: 'Application' },
   { id: 'display', label: 'Display' },
+  { id: 'admin', label: 'Admin' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -89,17 +90,18 @@ function problem(f: Form): string | null {
 
 export function SettingsPage() {
   const { loaded } = useApp();
-  const { user } = useAuth();
   if (!loaded) return <p className="text-mut">Loading settings&hellip;</p>;
-  return <>{user?.role === 'admin' && <div className="mb-4 flex justify-end"><Link className={btnSmall} to="/global-presets">Manage global presets</Link></div>}<SettingsForm /></>;
+  return <SettingsForm />;
 }
 
 function SettingsForm() {
+  const { user } = useAuth();
   const { settings, version, diag, lights, saveSettings, refresh } = useApp();
   const [saved, setSaved] = useState<Form>(() => toForm(settings));
   const [f, setF] = useState<Form>(saved);
   const [msg, setMsg] = useState<Msg | null>(null);
-  const [tab, setTab] = useState<TabId>('network');
+  const [selectedTab, setTab] = useState<TabId>('network');
+  const tab = selectedTab === 'admin' && user?.role !== 'admin' ? 'network' : selectedTab;
   const [customBroadcast, setCustomBroadcast] = useState(() => isCustomBroadcast(settings.broadcast));
   const dirty = JSON.stringify(f) !== JSON.stringify(saved);
 
@@ -144,7 +146,7 @@ function SettingsForm() {
     <>
       <PageTitle title="Settings" subtitle="How this server finds, refreshes and controls your lights." />
       <div role="tablist" aria-label="Settings categories" className="mb-5 flex flex-wrap gap-x-1 border-b border-line">
-        {TABS.map((t) => (
+        {TABS.filter(t => t.id !== 'admin' || user?.role === 'admin').map((t) => (
           <button
             key={t.id}
             type="button"
@@ -278,7 +280,8 @@ function SettingsForm() {
           )}
 
           {tab === 'groups' && <GroupsCard />}
-          {tab === 'application' && <><ApplicationCard /><ApplicationAdminCard /></>}
+          {tab === 'application' && <ApplicationCard />}
+          {tab === 'admin' && user?.role === 'admin' && <><ApplicationAdminCard /><section className={card}><h2 className="text-lg font-semibold">Administration</h2><Link className={btnSmall} to="/users">Manage users and service accounts</Link><Link className={btnSmall} to="/global-presets">Manage global presets</Link><Link className={btnSmall} to="/help">Developer documentation</Link></section></>}
           {tab === 'display' && <DisplayCard />}
         </div>
 
