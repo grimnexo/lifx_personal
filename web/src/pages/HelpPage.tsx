@@ -38,19 +38,21 @@ export function HelpPage() {
       </section>
       {match('API external token setup automation developer reference endpoints curl state lights groups scenes patterns presets stop') && <section className={card}>
         <h2 className="text-lg font-semibold">External API</h2>
-        <p>Disabled by default. Generate a random token on the server with <code>python3 -c "import secrets; print(secrets.token_urlsafe(32))"</code>. Set it as the LIFX_API_TOKEN environment variable for the backend process, restart the backend, then enable the external API under Settings → Application as an administrator. Keep the token private.</p>
+        <p>Disabled by default. Enable the API in Settings → Admin, then create a service account in User Management and issue a scoped token. Copy it when shown and keep it private. Set LIFX_API_TOKEN in your client shell for the examples below; the backend does not require an environment token.</p>
         <p>All requests use Authorization: Bearer TOKEN. The API shares the existing server port. Use the state response to obtain real IDs.</p>
         <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-soft p-3">{example}</pre>
         <pre className="overflow-x-auto whitespace-pre-wrap rounded bg-soft p-3">{command}</pre>
         <ul className="list-disc break-words pl-6">
-          <li>GET /api/v1/state — discover lights, groups, scenes, patterns and presets.</li>
+          <li>GET /api/v1/state — discover lights, groups, scenes, patterns, presets and schedules.</li>
+          <li>GET /api/v1/lights, groups, scenes, patterns, global-presets or schedules — list resources; append /ID for details. Use ?search=NAME or lights?online=true to filter. Read scope required.</li>
+          <li>GET /api/v1/capabilities — available resource collections and token scopes.</li>
           <li>POST /api/v1/light/ID, /group/ID or /all — power, h (0–360), s and b (0–100), k (1500–9000), transition seconds (0–7200).</li>
           <li>POST /api/v1/scene/ID/apply — activate a scene.</li>
           <li>POST /api/v1/pattern/ID/apply — JSON body with lights: array of light IDs.</li>
           <li>POST /api/v1/stop-lights — JSON body with lights: array of light IDs.</li>
           <li>POST /api/v1/light/ID/global-preset/PRESET_ID — apply a preset.</li>
         </ul>
-        <p>Errors: 400 invalid input, 401 invalid token, 404 disabled or missing resource, 405 invalid method, 409 unavailable lights. Never share your API token or expose the server directly to the internet.</p>
+        <p>Errors: 400 invalid input, 401 invalid token, 403 insufficient scope, 404 disabled or missing resource, 405 invalid method, 409 unavailable lights. Never share your API token or expose the server directly to the internet.</p>
       </section>}
     </div>
   </>;
