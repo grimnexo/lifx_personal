@@ -1,12 +1,6 @@
 """Optional external API, independent of the browser session API."""
-import hmac
 import math
-import os
-
-
-def configured_token():
-    token = os.environ.get('LIFX_API_TOKEN', '')
-    return token if len(token) >= 32 and token.isascii() and not any(c.isspace() for c in token) else ''
+from urllib.parse import parse_qs, urlsplit
 
 
 def allowed_command(body):
@@ -27,20 +21,62 @@ def dispatch(handler, parts, method, body, app):
     reply = handler.send_json
     def fail(message, status):
         return reply({'ok': False, 'error': message}, status)
-    if not app.db['settings'].get('external_api_enabled') or not configured_token():
+    if not app.db['settings'].get('external_api_enabled'):
         return fail('External API disabled', 404)
     auth = handler.headers.get('Authorization', '')
-    if not hmac.compare_digest(auth.encode('utf-8'), ('Bearer ' + configured_token()).encode('utf-8')):
-        return fail('Invalid API token', 401)
+    identity = app.store.service_token_identity(auth[7:]) if auth.startswith('Bearer ') else None
+    if not identity:
+        return fail('Invalid or expired API token', 401)
+    scopes = set(identity['scopes'])
     route = parts[2:]
     if method == 'GET':
+        if 'read' not in scopes:
+            return fail('Read scope required', 403)
+        resources = {'lights': 'lights', 'groups': 'groups', 'scenes': 'scenes', 'patterns': 'patterns',
+                     'global-presets': 'global_presets', 'schedules': 'schedules'}
+        if route == ['capabilities']:
+            return reply({'ok': True, 'version': '1', 'scopes': sorted(scopes), 'resources': list(resources)})
+        if route != ['state'] and (len(route) not in (1, 2) or route[0] not in resources):
+            return fail('Unknown endpoint', 404)
+        def collection(key):
+            if key == 'lights':
+                with app.lock:
+                    return [app.view(d) for d in app.devices.values()]
+            return list(app.db.get(key, []))
         if route == ['state']:
-            with app.lock:
-                lights = [app.view(d) for d in app.devices.values()]
-            return reply({'ok': True, 'lights': lights, **{k: app.db[k] for k in ('groups', 'scenes', 'patterns', 'global_presets')}})
-        return fail('Unknown endpoint', 404)
+            return reply({'ok': True, **{key: collection(key) for key in resources.values()}})
+        key = resources[route[0]]
+        items = collection(key)
+        if len(route) == 2:
+            item = next((x for x in items if x.get('mac' if key == 'lights' else 'id') == route[1]), None)
+            return reply({'ok': True, 'item': item}) if item is not None else fail('Resource not found', 404)
+        params = parse_qs(urlsplit(handler.path).query)
+        search = params.get('search', [''])[0].casefold()
+        if search:
+            items = [x for x in items if search in str(x.get('label' if key == 'lights' else 'name', '')).casefold()]
+        if key == 'lights' and 'online' in params:
+            online = params['online'][0].lower()
+            if online not in ('true', 'false'):
+                return fail('online must be true or false', 400)
+            items = [x for x in items if bool(x.get('online')) == (online == 'true')]
+        return reply({'ok': True, key: items})
     if method != 'POST':
         return fail('Method not allowed', 405)
+    required = None
+    if route == ['all']:
+        required = 'all:control'
+    elif len(route) == 2 and route[0] in ('light', 'group'):
+        required = 'lights:control' if route[0] == 'light' else 'groups:control'
+    elif len(route) == 3 and route[0] == 'scene' and route[2] == 'apply':
+        required = 'scenes:control'
+    elif route == ['stop-lights'] or (len(route) == 3 and route[0] == 'pattern' and route[2] == 'apply'):
+        required = 'patterns:control'
+    elif len(route) == 4 and route[0] == 'light' and route[2] == 'global-preset':
+        required = 'presets:apply'
+    if required is None:
+        return fail('Unknown endpoint', 404)
+    if required not in scopes:
+        return fail('Scope required: ' + required, 403)
     if route == ['all'] or (len(route) == 2 and route[0] in ('light', 'group')):
         if not allowed_command(body):
             return fail('Invalid light command', 400)
