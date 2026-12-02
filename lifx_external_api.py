@@ -1,5 +1,6 @@
 """Optional external API, independent of the browser session API."""
 import math
+from lifx_openapi import specification
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -32,6 +33,8 @@ def dispatch(handler, parts, method, body, app):
     if method == 'GET':
         if 'read' not in scopes:
             return fail('Read scope required', 403)
+        if route == ['openapi.json']:
+            return reply(specification())
         resources = {'lights': 'lights', 'groups': 'groups', 'scenes': 'scenes', 'patterns': 'patterns',
                      'global-presets': 'global_presets', 'schedules': 'schedules'}
         if route == ['capabilities']:
