@@ -31,7 +31,7 @@ while (($#)); do
     shift
 done
 if ((REMOVE)); then
-    if [[ -f "$BIN_DIR/lifx" ]] && grep -q 'Standalone LIFX Personal REST API command line client' "$BIN_DIR/lifx"; then
+    if [[ -f "$BIN_DIR/lifx" ]] && grep -aq 'Standalone LIFX Personal REST API command line client' "$BIN_DIR/lifx"; then
         rm -- "$BIN_DIR/lifx"
         echo "Removed $BIN_DIR/lifx. Saved credentials were retained."
     elif [[ -e "$BIN_DIR/lifx" || -L "$BIN_DIR/lifx" ]]; then
@@ -44,12 +44,17 @@ fi
 command -v python3 >/dev/null || { echo "Python 3 is required." >&2; exit 1; }
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || { echo "Python 3.8+ is required." >&2; exit 1; }
 mkdir -p -- "$BIN_DIR"
-if [[ -L "$BIN_DIR/lifx" ]] || { [[ -e "$BIN_DIR/lifx" ]] && ! grep -q 'Standalone LIFX Personal REST API command line client' "$BIN_DIR/lifx"; }; then
+if [[ -L "$BIN_DIR/lifx" ]] || { [[ -e "$BIN_DIR/lifx" ]] && ! grep -aq 'Standalone LIFX Personal REST API command line client' "$BIN_DIR/lifx"; }; then
     echo "Refusing to overwrite an unrecognized lifx executable in $BIN_DIR." >&2; exit 1
 fi
 tmp="$(mktemp "$BIN_DIR/.lifx-install.XXXXXX")"
 trap 'rm -f -- "$tmp"' EXIT
-install -m 755 -- "$ROOT/lifx_cli.py" "$tmp"
+stage="$(mktemp -d)"
+trap 'rm -f -- "$tmp"; rm -rf -- "$stage"' EXIT
+install -m 644 -- "$ROOT/lifx_cli.py" "$stage/__main__.py"
+install -m 644 -- "$ROOT/lifx_api_client.py" "$stage/lifx_api_client.py"
+python3 -m zipapp "$stage" -p '/usr/bin/env python3' -o "$tmp"
+chmod 755 "$tmp"
 python3 "$tmp" --version
 mv -f -- "$tmp" "$BIN_DIR/lifx"
 echo "Installed $BIN_DIR/lifx"
