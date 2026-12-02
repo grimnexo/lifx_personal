@@ -7,9 +7,16 @@ import math
 import os
 import re
 import sys
+import stat
+import tempfile
+import warnings
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+VERSION = '1.1.0'
+DEFAULT_URL = 'http://localhost:8080/api/v1'
 
 RESOURCES = ('lights', 'groups', 'scenes', 'patterns', 'global-presets', 'schedules')
 
@@ -33,6 +40,122 @@ def normalize_url(value):
     if path != '/api/v1':
         raise CliError('URL must be the backend address or its /api/v1 base')
     return parts.scheme + '://' + parts.netloc + path
+
+
+def config_path():
+    base = os.environ.get('XDG_CONFIG_HOME')
+    root = Path(base) if base and Path(base).is_absolute() else Path.home() / '.config'
+    return root / 'lifx-personal' / 'cli.json'
+
+
+def validate_token(token):
+    if not isinstance(token, str) or not token or not token.isascii() or any(c.isspace() for c in token):
+        raise CliError('Invalid or missing API token')
+    return token
+
+
+def load_config():
+    path = config_path()
+    try:
+        fd = os.open(str(path), os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    except FileNotFoundError:
+        return {}
+    except OSError as exc:
+        raise CliError('Could not open CLI config: ' + str(exc)) from None
+    with os.fdopen(fd, 'r', encoding='utf-8') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise CliError('CLI config must be a regular file')
+        if os.name == 'posix' and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077):
+            raise CliError('CLI config must be owned by you and private (chmod 600 ' + str(path) + ')')
+        try:
+            data = json.load(stream)
+            if not isinstance(data, dict):
+                raise ValueError()
+            return {'url': normalize_url(data['url']), 'token': validate_token(data['token'])}
+        except (ValueError, KeyError, TypeError, CliError):
+            raise CliError('Invalid CLI config; use lifx config clear and lifx config setup') from None
+
+
+def save_config(url, token):
+    path = config_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == 'posix':
+        info = path.parent.stat()
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o022:
+            raise CliError('CLI config directory must be owned by you and not group/world writable')
+    fd, tmp = tempfile.mkstemp(prefix='.cli-', dir=str(path.parent))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            json.dump({'url': normalize_url(url), 'token': validate_token(token)}, stream, indent=2)
+            stream.write('\n')
+        os.replace(tmp, str(path))
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def credentials(explicit_url=None):
+    env_url = os.environ.get('LIFX_API_URL')
+    env_token = os.environ.get('LIFX_API_TOKEN', '').strip()
+    saved = load_config()
+    url = normalize_url(explicit_url or env_url or saved.get('url') or DEFAULT_URL)
+    if env_token:
+        # Environment overrides explicitly supply a credential for the chosen URL.
+        return url, validate_token(env_token), 'environment'
+    if saved:
+        if url != saved['url']:
+            raise CliError('Saved token belongs to a different backend; supply LIFX_API_TOKEN or run lifx config setup')
+        return url, saved['token'], 'saved config'
+    return url, None, 'not configured'
+
+
+def prompt_token():
+    if not sys.stdin.isatty():
+        raise CliError('Interactive token entry requires a terminal; use LIFX_API_TOKEN for automation')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', getpass.GetPassWarning)
+        try:
+            return validate_token(getpass.getpass('Service account token (hidden): ').strip())
+        except getpass.GetPassWarning:
+            raise CliError('Could not safely hide token input') from None
+
+
+def configure(args):
+    path = config_path()
+    if args.config_command == 'clear':
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        print('Local credentials removed. Revoke the token in User Management to invalidate it on the server.')
+        if os.environ.get('LIFX_API_TOKEN'):
+            print('LIFX_API_TOKEN is still set in this shell; unset it separately.')
+        return
+    if args.config_command == 'status':
+        url, token, source = credentials(args.url)
+        output({'api_url': url, 'token_configured': bool(token), 'token_source': source,
+                'config_file': str(path)})
+        return
+    if args.config_command == 'verify':
+        url, token, _ = credentials(args.url)
+        output(Client(url, token or prompt_token(), args.timeout).request('capabilities'))
+        return
+    saved = load_config()
+    if args.if_needed and saved:
+        print('Existing CLI configuration retained. Run lifx config setup to change it.')
+        return
+    default_url = normalize_url(args.url or os.environ.get('LIFX_API_URL') or saved.get('url') or DEFAULT_URL)
+    if not sys.stdin.isatty():
+        raise CliError('Configuration requires an interactive terminal; use --no-config during unattended installation')
+    print('Configure LIFX Personal CLI (stored on this machine only).')
+    url = normalize_url(input('Backend URL [{}]: '.format(default_url)).strip() or default_url)
+    token = prompt_token()
+    if not args.skip_check:
+        Client(url, token, args.timeout).request('capabilities')
+        print('API authentication verified.')
+    save_config(url, token)
+    print('Saved credentials to ' + str(path))
 
 
 def safe_id(value):
@@ -115,51 +238,64 @@ def number(lo, hi):
 
 
 def parser():
-    root = argparse.ArgumentParser(description=__doc__)
-    root.add_argument('--url', default=os.environ.get('LIFX_API_URL', 'http://localhost:8080/api/v1'),
-                      help='Backend URL (or LIFX_API_URL)')
-    root.add_argument('--timeout', type=number(0.1, 120), default=10)
+    root = argparse.ArgumentParser(prog='lifx', description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='Examples:\n  lifx config setup\n  lifx check\n  lifx list lights --online true\n  lifx --dry-run set light "Desk Lamp" --brightness 25\n\nUse lifx help COMMAND or lifx COMMAND --help for more details. Global options go before the command.')
+    root.add_argument('--version', action='version', version='LIFX Personal CLI ' + VERSION)
+    root.add_argument('--url', help='Backend URL override (default: environment, saved URL, or localhost:8080)')
+    root.add_argument('--timeout', type=number(0.1, 120), default=10, metavar='SECONDS', help='HTTP request timeout (default: 10 seconds)')
     root.add_argument('--json', action='store_true', help='Print resource lists as JSON')
     root.add_argument('--ids', action='store_true', help='Use literal IDs without discovery (for control-only tokens)')
     root.add_argument('--dry-run', action='store_true', help='Preview a change without sending a POST')
-    sub = root.add_subparsers(dest='command', required=True)
+    sub = root.add_subparsers(dest='command', metavar='COMMAND')
+    help_cmd = sub.add_parser('help', help='Show help for any command or subcommand')
+    help_cmd.add_argument('topic', nargs='*', metavar='COMMAND')
+    config = sub.add_parser('config', help='Set up, inspect, verify, or remove local credentials')
+    conf = config.add_subparsers(dest='config_command', required=True, metavar='ACTION')
+    setup = conf.add_parser('setup', help='Prompt for a server URL and token; verify and save privately')
+    setup.add_argument('--if-needed', action='store_true', help='Keep an existing configuration')
+    setup.add_argument('--skip-check', action='store_true', help='Save without verifying (offline or control-only tokens)')
+    conf.add_parser('status', help='Show effective URL and token source; never print the token')
+    conf.add_parser('verify', help='Verify credentials with a read-only capabilities request')
+    conf.add_parser('clear', help='Remove stored credentials (does not revoke the server token)')
+    sub.add_parser('examples', help='Print common usage examples')
     for name, help_text in (
         ('check', 'Read-only API smoke test'), ('capabilities', 'Inspect token scopes'),
         ('state', 'Get complete lighting state'), ('openapi', 'Get the OpenAPI document')):
         sub.add_parser(name, help=help_text)
     listing = sub.add_parser('list', help='List available resources')
     listing.add_argument('resource', choices=RESOURCES)
-    listing.add_argument('--search')
-    listing.add_argument('--online', choices=('true', 'false'))
+    listing.add_argument('--search', metavar='TEXT', help='Filter names or labels (case-insensitive substring)')
+    listing.add_argument('--online', choices=('true', 'false'), help='Filter online/offline lights only')
     get = sub.add_parser('get', help='Inspect an individual resource')
     get.add_argument('resource', choices=RESOURCES)
-    get.add_argument('target')
+    get.add_argument('target', help='Exact resource ID or unique display name')
 
     set_root = sub.add_parser('set', help='Change light settings')
     target = set_root.add_subparsers(dest='kind', required=True)
     for kind in ('light', 'group', 'all'):
         p = target.add_parser(kind)
         if kind != 'all':
-            p.add_argument('target')
+            p.add_argument('target', help='Exact ID or unique display name')
         else:
             p.add_argument('--yes', action='store_true', help='Confirm whole-house change')
-        p.add_argument('--power', choices=('on', 'off'))
-        p.add_argument('--hue', type=number(0, 360), dest='h')
-        p.add_argument('--saturation', type=number(0, 100), dest='s')
-        p.add_argument('--brightness', type=number(0, 100), dest='b')
-        p.add_argument('--kelvin', type=number(1500, 9000), dest='k')
-        p.add_argument('--transition', type=number(0, 7200), help='Fade duration in seconds')
+        p.add_argument('--power', choices=('on', 'off'), help='Turn power on or off')
+        p.add_argument('--hue', type=number(0, 360), dest='h', metavar='DEGREES', help='Hue: 0 to 360 degrees')
+        p.add_argument('--saturation', type=number(0, 100), dest='s', metavar='PERCENT', help='Saturation: 0 to 100; use 0 for white')
+        p.add_argument('--brightness', type=number(0, 100), dest='b', metavar='PERCENT', help='Brightness: 0 to 100')
+        p.add_argument('--kelvin', type=number(1500, 9000), dest='k', metavar='K', help='White color temperature: 1500 to 9000 K')
+        p.add_argument('--transition', type=number(0, 7200), metavar='SECONDS', help='Fade duration: 0 to 7200 seconds')
 
     scene = sub.add_parser('scene', help='Apply a saved scene')
     scene.add_argument('target')
     pattern = sub.add_parser('pattern', help='Start a saved pattern on selected lights')
     pattern.add_argument('target')
-    pattern.add_argument('--lights', nargs='+', required=True)
+    pattern.add_argument('--lights', nargs='+', required=True, help='One or more light names or IDs')
     stop = sub.add_parser('stop', help='Stop effects on selected lights')
     stop.add_argument('lights', nargs='+')
     preset = sub.add_parser('preset', help='Apply a global preset to an individual light')
     preset.add_argument('target')
-    preset.add_argument('--light', required=True)
+    preset.add_argument('--light', required=True, help='Light name or ID')
     return root
 
 
@@ -237,19 +373,55 @@ def execute(args, client):
                resolve('global-presets', args.target))
 
 
+EXAMPLES = '''Discovery:
+  lifx check
+  lifx list lights --online true
+  lifx list groups --search basement
+  lifx get lights "Desk Lamp"
+  lifx --json list scenes
+
+Control (replace names with ones from your installation):
+  lifx --dry-run set light "Desk Lamp" --brightness 25
+  lifx set light "Desk Lamp" --power on --hue 275 --saturation 90 --brightness 50 --transition 2
+  lifx set group "Basement" --power on --saturation 0 --kelvin 2700 --brightness 60
+  lifx scene "Evening"
+  lifx pattern "Aurora" --lights "Desk Lamp" "Floor Lamp"
+  lifx stop "Desk Lamp" "Floor Lamp"
+  lifx preset "Warm White" --light "Desk Lamp"
+  lifx --ids set light LIGHT_ID --power on
+  lifx set all --power off --yes
+
+Credentials:
+  lifx config setup
+  lifx config status
+  lifx config verify
+'''
+
+
 def main(argv=None):
-    args = parser().parse_args(argv)
+    root = parser()
+    args = root.parse_args(argv)
     try:
-        token = os.environ.get('LIFX_API_TOKEN', '').strip()
-        if not token and sys.stdin.isatty():
-            token = getpass.getpass('LIFX service account token: ').strip()
+        if not args.command:
+            root.print_help()
+            return 0
+        if args.command == 'help':
+            if any(topic.startswith('-') for topic in args.topic):
+                raise CliError('Specify command names only')
+            root.parse_args(args.topic + ['--help'])
+            return 0
+        if args.command == 'examples':
+            print(EXAMPLES)
+            return 0
+        if args.command == 'config':
+            configure(args)
+            return 0
+        url, token, _ = credentials(args.url)
         if not token:
-            raise CliError('Set LIFX_API_TOKEN in your client environment')
-        if not token.isascii() or any(c.isspace() for c in token):
-            raise CliError('Invalid API token format')
-        execute(args, Client(args.url, token, args.timeout))
+            token = prompt_token()
+        execute(args, Client(url, token, args.timeout))
         return 0
-    except (CliError, ValueError, EOFError) as exc:
+    except (CliError, ValueError, EOFError, OSError) as exc:
         print('Error: ' + str(exc), file=sys.stderr)
         return 1
     except KeyboardInterrupt:
