@@ -14,6 +14,7 @@ export interface User extends Appearance {
   showIps: boolean;
   hour24: boolean;
   favoritesView: FavoritesView;
+  navigationLinks?: string[];
 }
 
 interface AuthCtx {
