@@ -15,6 +15,10 @@ __pycache__/
 # Installer state, process logs, and database backups
 .lifx/
 
+# Local development related files and folders
+.scratches/
+.scratches/*
+
 # Upstream 2.x configuration and migration backups (may contain private settings)
 .config/
 config.json.migrated-v1
